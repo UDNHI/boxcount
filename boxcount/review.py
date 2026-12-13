@@ -117,9 +117,13 @@ td.ok .badge{color:var(--ok)} td.fix .badge{color:var(--fix)} td.uns .badge{colo
 #panel .info{font-size:11px;color:#888} kbd{font-size:11px;border:1px solid #ccc;border-radius:3px;padding:0 4px;background:#f7f7f7}
 button.primary kbd{background:rgba(255,255,255,.25);color:#fff;border-color:rgba(255,255,255,.5)}
 body.panel-open main{padding-right:380px}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;z-index:30}
+#modal .box{background:#fff;border-radius:10px;padding:18px 22px;max-width:480px;box-shadow:0 10px 30px rgba(0,0,0,.25);line-height:1.6}
+#modal h3{margin:0 0 6px} #modal p{margin:6px 0;font-size:14px} #modal .warnp{color:#b58900}
+#modal .mrow{display:flex;flex-direction:column;gap:8px;margin-top:12px} #modal .mrow button{padding:8px 12px}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#333;color:#fff;padding:8px 16px;border-radius:6px;display:none;z-index:20}
 </style></head><body>
-<header><h1>逐格確認</h1><span id="prog"></span><span style="flex:1"></span>
+<header>__HOME__<h1>逐格確認</h1><span id="prog"></span><span style="flex:1"></span>
 <button id="onlyFlag">只看待確認</button><button id="save" class="primary">儲存</button></header>
 <main>
 <p class="help">請對照<b>遊戲畫面</b>確認每一格。點格子開啟修正面板：選正確的寶可夢、標成空格，或標「不確定」（評分時排除）。
@@ -127,7 +131,7 @@ body.panel-open main{padding-right:380px}
 <span class="legend"><span>未確認</span><span style="border-color:var(--flag);background:#fff8e1">程式沒把握</span><span style="border-color:var(--ok);background:#f1f8f1">✓ 已確認正確</span><span style="border-color:var(--fix);background:#e8f1fc">✎ 已修正</span><span style="border-style:dashed;background:#eee">? 不確定</span></span>
 面板快捷鍵：<kbd>Enter</kbd> 正確　<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 選候選　<kbd>0</kbd> 空格　<kbd>?</kbd> 不確定　<kbd>Esc</kbd> 關閉　<kbd>→</kbd> 下一格</p>
 <div id="boxes"></div></main>
-<div id="panel"></div><div id="toast"></div>
+<div id="panel"></div><div id="toast"></div><div id="modal"></div>
 <script>
 const D = __DATA__;
 const SERVED = location.protocol.startsWith('http');
@@ -250,38 +254,75 @@ function rows() {
   const out = []; D.boxes.forEach(b => b.cells.forEach(c => { const l = L[K(b.photo, c)]; if (l) out.push({photo: b.photo, row: c.row, col: c.col, label: l.label, status: l.status, predicted: c.pred}); })); return out;
 }
 function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 2500); }
-document.getElementById('save').onclick = async () => {
+function unconfirmed() {
+  const out = []; D.boxes.forEach(b => b.cells.forEach(c => { if (!L[K(b.photo, c)]) out.push([b, c]); })); return out;
+}
+document.getElementById('save').onclick = () => {
+  const left = unconfirmed();
+  if (!left.length) return doSave();
+  const flagged = left.filter(([b, c]) => c.flag).length;
+  const M = document.getElementById('modal');
+  M.innerHTML = `<div class="box"><h3>還有 ${left.length} 格沒確認</h3>
+    <p>只有確認過的格子會被記下來；沒確認的格子不會算進正確率，報表也會用程式的判斷。</p>
+    ${flagged ? `<p class="warnp">其中 ${flagged} 格是程式沒把握的（黃框），建議先看過再標。</p>` : ''}
+    <p>如果這些格子你都對照過、程式都判斷對了，可以一次把它們標成「程式判斷正確」。</p>
+    <div class="mrow"><button class="primary" id="m-all">把 ${left.length} 格標成正確並儲存</button>
+    <button id="m-some">只儲存已確認的 ${rows().length} 格</button><button id="m-cancel">取消，繼續確認</button></div></div>`;
+  M.style.display = 'flex';
+  const close = () => { M.style.display = 'none'; };
+  M.querySelector('#m-cancel').onclick = close;
+  M.querySelector('#m-some').onclick = () => { close(); doSave(); };
+  M.querySelector('#m-all').onclick = () => {
+    left.forEach(([b, c]) => { L[K(b.photo, c)] = {label: c.pred, status: 'confirmed'}; });
+    persist(); render(); close(); doSave();
+  };
+  M.onclick = e => { if (e.target === M) close(); };
+};
+async function doSave() {
   const data = rows();
   if (SERVED) {
-    const r = await fetch('save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
-    const j = await r.json(); if (r.ok) { dirty = false; progress(); toast(`已寫入 labels.csv（${j.saved} 格）`); } else toast('儲存失敗：' + (j.error || r.status));
+    const r = await fetch('save', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Boxcount': '1'}, body: JSON.stringify(data)});
+    const j = await r.json(); if (r.ok) { dirty = false; progress(); toast(`已儲存（${j.saved} 格）`); } else toast('儲存失敗：' + (j.error || r.status));
   } else {
     const head = 'photo,row,col,label,status,predicted\n';
     const csv = head + data.map(r => [r.photo, r.row, r.col, r.label, r.status, r.predicted].join(',')).join('\n') + '\n';
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'})); a.download = 'labels.csv'; a.click();
     dirty = false; progress(); toast('已下載 labels.csv，請放到存檔資料夾');
   }
-};
+}
 window.addEventListener('beforeunload', e => { if (dirty && SERVED) { e.preventDefault(); e.returnValue = ''; } });
 render();
 </script></body></html>"""
 
 
-def render_page(save: Save) -> str:
+def render_page(save: Save, home: str | None = None) -> str:
     data = json.dumps(build_data(save), ensure_ascii=False).replace("</", "<\\/")
     t = html.escape(f"逐格確認：{save.name}")
     return (PAGE.replace("__DATA__", data).replace("<title>逐格確認</title>", f"<title>{t}</title>")
-            .replace("<h1>逐格確認</h1>", f"<h1>{t}</h1>"))
+            .replace("<h1>逐格確認</h1>", f"<h1>{t}</h1>")
+            .replace("__HOME__", f'<a href="{home}" style="margin-right:8px">← 回卡帶</a>' if home else ""))
+
+
+def apply_labels(save: Save, rows: list[dict]) -> dict:
+    """驗證並合併確認頁送來的標記，寫入 labels.csv。"""
+    valid_keys = {r.key for r in load_refs(save.icon_dir)} | {"empty"}
+    with open(os.path.join(save.out, "cells.csv"), encoding="utf-8") as f:
+        cells = {(c["photo"], int(c["row"]), int(c["col"])) for c in csv.DictReader(f)}
+    for r in rows:
+        if (r["photo"], int(r["row"]), int(r["col"])) not in cells:
+            raise ValueError(f"未知的格子 {r['photo']} r{r['row']}c{r['col']}")
+        if r["label"] not in valid_keys or r["status"] not in ("confirmed", "unsure"):
+            raise ValueError(f"不合法的標記 {r['label']} / {r['status']}")
+    # 合併：保留 labels.csv 中不屬於這次辨識結果的列（例如已刪除的照片）
+    old = load_labels(save.labels)
+    keep = [{"photo": k.split("|")[0], "row": k.split("|")[1], "col": k.split("|")[2], **v}
+            for k, v in old.items()
+            if (k.split("|")[0], int(k.split("|")[1]), int(k.split("|")[2])) not in cells]
+    total = save_labels(keep + rows, save.labels)
+    return {"saved": len(rows), "total": total}
 
 
 def serve(save: Save, port: int, open_browser: bool = True):
-    out_dir = save.out
-    valid_keys = {r.key for r in load_refs(save.icon_dir)} | {"empty"}
-    cells = set()
-    with open(os.path.join(out_dir, "cells.csv"), encoding="utf-8") as f:
-        for c in csv.DictReader(f):
-            cells.add((c["photo"], int(c["row"]), int(c["col"])))
-
     class H(BaseHTTPRequestHandler):
         def _send(self, code, body: bytes, ctype):
             self.send_response(code)
@@ -301,19 +342,8 @@ def serve(save: Save, port: int, open_browser: bool = True):
                 return self._send(404, b"{}", "application/json")
             try:
                 n = int(self.headers.get("Content-Length", 0))
-                rows = json.loads(self.rfile.read(n))
-                for r in rows:
-                    if (r["photo"], int(r["row"]), int(r["col"])) not in cells:
-                        raise ValueError(f"未知的格子 {r['photo']} r{r['row']}c{r['col']}")
-                    if r["label"] not in valid_keys or r["status"] not in ("confirmed", "unsure"):
-                        raise ValueError(f"不合法的標記 {r['label']} / {r['status']}")
-                # 合併：保留 labels.csv 中不屬於這次資料集的列（例如其他批次的照片）
-                old = load_labels(save.labels)
-                keep = [{"photo": k.split("|")[0], "row": k.split("|")[1], "col": k.split("|")[2], **v}
-                        for k, v in old.items()
-                        if (k.split("|")[0], int(k.split("|")[1]), int(k.split("|")[2])) not in cells]
-                saved = save_labels(keep + rows, save.labels)
-                self._send(200, json.dumps({"saved": len(rows), "total": saved}).encode(), "application/json")
+                res = apply_labels(save, json.loads(self.rfile.read(n)))
+                self._send(200, json.dumps(res).encode(), "application/json")
             except Exception as e:   # noqa: BLE001
                 self._send(400, json.dumps({"error": str(e)}, ensure_ascii=False).encode(), "application/json")
 

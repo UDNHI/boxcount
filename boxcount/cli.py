@@ -1,5 +1,6 @@
 """指令列入口：boxcount <指令> ...
 
+    boxcount                              開啟瀏覽器介面（一般使用者用這個就好）
     boxcount data                         下載名稱／圖鑑資料到工作區 data/
     boxcount init <資料夾> --game b2w2     建立存檔資料夾（照片放進 <資料夾>/photos/）
     boxcount calibrate <資料夾>            第一次用某個遊戲時：建立 UI 範本、量格子
@@ -18,7 +19,7 @@ import sys
 
 from .workspace import Save, SetupError, Workspace, list_games, load_profile
 
-MODULES = {"calibrate": "calibrate", "run": "run", "review": "review", "summarize": "summarize",
+MODULES = {"app": "app", "calibrate": "calibrate", "run": "run", "review": "review", "summarize": "summarize",
            "evaluate": "evaluate", "synth": "synth"}
 
 
@@ -30,8 +31,10 @@ def cmd_init(argv):
     a = ap.parse_args(argv)
     s = Save.create(a.dir, a.game, a.name)
     print(f"→ {s.dir}：照片放進 {s.photos}/")
-    if not s.grid().get("verified"):
-        print(f"  {s.profile['name']} 還沒校正過：放好照片後先跑 boxcount calibrate {a.dir}")
+    if not s.calibrated:
+        print(f"  {s.profile['name']} 還沒校正過：放好照片（5 張以上、不同箱子）後先跑 boxcount calibrate {a.dir}")
+    else:
+        print(f"  {s.profile['name']} 已校正過，放好照片後直接 boxcount run {a.dir}")
 
 
 def cmd_data(argv):
@@ -49,9 +52,11 @@ def cmd_games(argv):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if not argv or argv[0] in ("-h", "--help"):
+    if argv and argv[0] in ("-h", "--help", "help"):
         print(__doc__)
         return 0
+    if not argv or argv[0].startswith("-"):
+        argv = ["app", *argv]          # boxcount、boxcount --port 9000 → 瀏覽器介面
     cmd, rest = argv[0], argv[1:]
     try:
         if cmd == "init":

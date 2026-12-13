@@ -28,6 +28,7 @@ from .workspace import Save, SetupError, cell_origins
 
 PITCH_RANGE = range(20, 33)     # 格子間距搜尋範圍（DS 像素）
 MAX_GRID_PHOTOS = 8
+MIN_GRID_SCORE = 0.2            # 白2 實拍約 0.4；低於這個值代表沒找到格子
 
 
 def _warp_all(save: Save, paths: list[str]) -> tuple[list[str], list[np.ndarray]]:
@@ -36,11 +37,11 @@ def _warp_all(save: Save, paths: list[str]) -> tuple[list[str], list[np.ndarray]
         img = load_image(p, save.out)
         if img is None:
             continue
-        c = load_manual_corners(p)
+        c = load_manual_corners(p, save.corners)
         if c is None:
             c = find_screen(img)
         if c is None:
-            print(f"  ! {os.path.basename(p)}：找不到螢幕，略過（可用 corners.json 手動指定）")
+            print(f"  ! {os.path.basename(p)}：找不到螢幕，略過（可在網頁上手動對位）")
             continue
         names.append(os.path.basename(p))
         warped.append(warp(img, c, WARP_SCALE))
@@ -141,6 +142,7 @@ def calibrate(save: Save, grid_only: bool = False) -> dict:
     paths = list_photos(save.photos)
     if len(paths) < 3:
         raise SetupError(f"{save.photos} 至少要有 3 張照片（建議 5 張以上、不同箱子）")
+    refs = load_refs(save.icon_dir, save.profile["national_max"])   # 先檢查圖示，免得跑一分鐘才出錯
     os.makedirs(save.calib_dir, exist_ok=True)
     t0 = time.time()
     print(f"1/3 找螢幕、透視校正（{len(paths)} 張）")
@@ -152,7 +154,6 @@ def calibrate(save: Save, grid_only: bool = False) -> dict:
     else:
         print("2/3 建立 UI 範本")
         tpl = build_template(names, warped, reg)
-        cv2.imwrite(save.template_path, tpl)
 
     print("3/3 搜尋格子座標")
     natives = []
@@ -160,15 +161,20 @@ def calibrate(save: Save, grid_only: bool = False) -> dict:
         a, _, cc = register.refine(w, tpl, reg)
         if cc >= reg.get("min_cc", 0.8):
             natives.append(to_native(a))
-    if not natives:
-        raise SetupError("沒有任何照片對位成功，無法量測格子")
-    refs = load_refs(save.icon_dir)
+    if len(natives) < 2:
+        raise SetupError(f"只有 {len(natives)} 張照片對位成功，無法量測格子。請多放幾張不同箱子的照片"
+                         "（建議 5 張以上），拍的時候正面、整個螢幕入鏡、避免反光")
     use = natives[:MAX_GRID_PHOTOS]
     maps = [best_match_map(normalize_colors(cv2.cvtColor(n, cv2.COLOR_BGR2RGB)), refs) for n in use]
-    w = change_weight(natives)
-    maps = [m * w for m in maps]
+    if len(natives) >= 3:        # 張數太少時「照片之間的變化」沒有意義
+        w = change_weight(natives)
+        maps = [m * w for m in maps]
     top = search_grid(maps, g0["cols"], g0["rows"])
     score, best = top[0]
+    if score < MIN_GRID_SCORE:
+        raise SetupError(f"找不到可信的格子位置（分數 {score:.2f}）。請多放幾張不同箱子、寶可夢多一點的照片再試；"
+                         "這次的校正結果沒有存下來")
+    cv2.imwrite(save.template_path, tpl)
     grid = {**best, "cols": g0["cols"], "rows": g0["rows"],
             "score": round(score, 4), "photos": len(use),
             "runner_up": [{**g, "score": round(s, 4)} for s, g in top[1:3]]}

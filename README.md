@@ -25,46 +25,80 @@ python3 -m venv .venv
 .venv/bin/pip install -e '.[heic]'      # heic：直接讀 iPhone 的 HEIC 照片
 ```
 
-## 準備素材（不隨程式發佈）
-
-1. **參考圖示**：第五世代箱子圖示（veekun 的 Pokémon icons 圖示包裡的 `icons/old/`，含 `female/`）。
-   放好後複製 `boxcount.example.toml` 成 `boxcount.toml`，把路徑改成你的。
-2. **名稱與圖鑑資料**：`boxcount data`（從 PokeAPI 下載，產生 `data/species.csv`、`data/dex.csv`）。
-
-## 使用流程
+## 使用（瀏覽器介面）
 
 ```bash
-boxcount init saves/white2 --game b2w2 --name 白2   # 建立存檔資料夾
-# 把照片放進 saves/white2/photos/
-boxcount calibrate saves/white2     # 第一次用這個遊戲才需要：建立 UI 範本、量格子（約 1～2 分鐘）
-boxcount run saves/white2           # 辨識
-boxcount review saves/white2        # 在瀏覽器逐格確認、修正，按「儲存」
-boxcount summarize saves/white2     # 統計＋報表 → saves/white2/out/report.html
+.venv/bin/boxcount
 ```
 
-`calibrate` 結束後請打開 `calibration/<遊戲>/grid_check.png`，確認每個黃色十字都在圖示中央。
+瀏覽器會自動打開，接下來都在網頁上點：
+
+1. **第一次使用：準備素材**
+   - **參考圖示**：按「選擇圖示資料夾…」，選你下載的圖示包資料夾（見下方「參考圖示」），程式會自己找出第五世代那一組並複製一份。
+   - **名稱與圖鑑資料**：按「下載」（從 PokeAPI，需要網路）。
+2. **新增卡帶**：取個名字（例如「白2」）、選遊戲。
+3. **放照片**：拖進網頁，或點一下選檔案。
+4. **開始辨識**：第一次用某個遊戲時會先自動校正（約 1～2 分鐘），之後同遊戲的卡帶就直接辨識。
+5. **逐格確認**：對照遊戲畫面修正錯的格子，按「儲存」。改正的答案會直接用在報表上。
+6. **看報表**：數量、地區圖鑑／全國圖鑑缺哪些。
+
+資料存在工作區資料夾：在有 `boxcount.toml` 的資料夾（或它的子資料夾）執行就用那裡，否則用 `~/boxcount`。
+也可以用 `boxcount --workspace <資料夾>` 指定。
+
+### 參考圖示
+
+第五世代的箱子圖示（32×32、透明背景 PNG）。圖像屬於遊戲權利人，本專案不附。
+開發時用的是 veekun（veekun.com）下載區的 Pokémon icons 圖示包；整包解壓縮後直接選最外層資料夾即可。
+其他來源也可以，只要裡面有一個資料夾長這樣：
+
+```
+1.png … 649.png              全國編號（必要）
+201-b.png、585-autumn.png …   外觀不同的型態：<編號>-<型態>.png
+egg.png                      蛋（建議）
+female/521.png …             公母外觀不同的母的版本（建議）
+```
+
+在 3DS 上玩 DS 遊戲時，畫面預設會被放大而變模糊；開啟遊戲時按住 START 或 SELECT 可以用原始解析度顯示（未實測）。
 
 ### 拍照建議
 
 - 只拍下螢幕也可以，上下螢幕一起拍也可以（程式會挑下面那個）
 - 正面拍、整個螢幕入鏡、避免反光；不用很正，程式會校正透視
 - 校正用的照片：不同箱子 5 張以上，箱子越滿越好
-- 自動找不到螢幕時，可在 `photos/corners.json` 手動指定四角：
-  `{"IMG_0001.jpg": [[左上x, 左上y], [右上x, 右上y], [右下x, 右下y], [左下x, 左下y]]}`
+- 程式沒對準螢幕的照片會在卡帶頁標紅框：點「手動對位」，把四個黃點拖到下螢幕發亮畫面的四個角，
+  存檔後只會重跑那一張。差一點沒關係，程式會再自動微調。
+  （指令列用法：在存檔資料夾的 `corners.json` 寫
+  `{"IMG_0001.jpg": [[左上x, 左上y], [右上x, 右上y], [右下x, 右下y], [左下x, 左下y]]}`，座標是原照片像素）
 
-### 確認頁
+### 逐格確認
 
 點格子開面板：Enter＝程式對、1／2／3＝選候選、輸入中／日／英文名或編號搜尋、0＝空格、?＝不確定。
-黃框是程式沒把握的格子；「只看待確認」可以只顯示這些。存下來的 `labels.csv` 會：
+黃框是程式沒把握的格子；「只看待確認」可以只顯示這些。確認過的格子會：
 
-- 讓 `summarize` 改用你確認的答案
-- 當作標準答案，用 `boxcount evaluate <資料夾>` 算正確率
+- 讓報表改用你確認的答案
+- 當作標準答案，卡帶頁會顯示「程式在你確認過的格子中答對幾格」
+
+## 指令列（進階／開發用）
+
+網頁做的事都有對應指令，資料夾也是同一份：
+
+```bash
+boxcount data                                      # 名稱與圖鑑資料
+boxcount init saves/white2 --game b2w2 --name 白2   # 建立卡帶資料夾，照片放進 saves/white2/photos/
+boxcount calibrate saves/white2                    # 校正（每個遊戲一次）
+boxcount run saves/white2                          # 辨識
+boxcount review saves/white2                       # 逐格確認
+boxcount summarize saves/white2                    # 報表 → saves/white2/out/report.html
+boxcount evaluate saves/white2                     # 正確率細節（錯在哪幾格）
+```
+
+指令列使用時，圖示路徑寫在 `boxcount.toml`（範本：`boxcount.example.toml`）。
 
 ## 資料夾
 
 ```
 boxcount.toml            工作區設定（圖示路徑）
-icons/                   參考圖示（自備）
+icons/                   參考圖示（自備；網頁上傳的放在 icons/gen5/）
 data/                    名稱、圖鑑（boxcount data）
 calibration/<遊戲>/      UI 範本、格子座標（boxcount calibrate）
 saves/<名稱>/            一片卡帶一個

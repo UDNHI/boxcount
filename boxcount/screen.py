@@ -2,7 +2,7 @@
 
 做法參考 HANDOFF 9.1：亮度門檻與 Canny 兩種方式都試，取最像 4:3 螢幕的四邊形。
 DS 上下兩個螢幕都可能被找到：優先挑「位置在下面」的那個（若照片只拍下螢幕則只有一個）。
-自動偵測失敗時，可在 photos/corners.json 手動指定四角：
+自動偵測失敗時，可在網頁介面拖四個角，或在存檔資料夾的 corners.json 手動指定四角：
     {"IMG_0001.jpg": [[x_tl, y_tl], [x_tr, y_tr], [x_br, y_br], [x_bl, y_bl]]}
 """
 from __future__ import annotations
@@ -88,14 +88,17 @@ def find_screen(img_bgr: np.ndarray) -> np.ndarray | None:
     return order_corners(q.reshape(4, 2))
 
 
-def load_manual_corners(photo_path: str) -> np.ndarray | None:
-    path = os.path.join(os.path.dirname(photo_path), "corners.json")
-    if not os.path.exists(path):
-        return None
-    with open(path, encoding="utf-8") as f:
-        d = json.load(f)
-    v = d.get(os.path.basename(photo_path))
-    return order_corners(np.array(v, dtype=np.float32)) if v else None
+def load_manual_corners(photo_path: str, corners_file: str | None = None) -> np.ndarray | None:
+    """手動指定的四角：先看存檔資料夾的 corners.json（網頁介面存的），再看照片資料夾的（舊做法）。"""
+    name = os.path.basename(photo_path)
+    for path in (corners_file, os.path.join(os.path.dirname(photo_path), "corners.json")):
+        if not path or not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            v = json.load(f).get(name)
+        if v:
+            return order_corners(np.array(v, dtype=np.float32))
+    return None
 
 
 def warp(img_bgr: np.ndarray, corners: np.ndarray, scale: int = WARP_SCALE) -> np.ndarray:

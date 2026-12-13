@@ -136,6 +136,10 @@ NOVELTY_EMPTY = 0.05    # 顏色差異 < 5% 的格子用來估空格的比對分
 MAD_FLOOR = 0.02        # 分佈寬度下限，避免空格太少時 z 爆大
 UNSURE_V = 0.03         # 顏色差異離門檻在此範圍內 → 待確認
 UNSURE_Z = 1.0          # z 離門檻在此範圍內 → 待確認
+# 第一名的比對分數（絕對值）：跟壁紙顏色接近的寶可夢（百變怪、橡實果）顏色差異很小、z 也不夠，
+# 但圖示本身比對得很好。白2＋白 600 格實拍：真正空格最高 0.48，被判成空格的寶可夢 0.55～0.57。
+NCC_OCC = 0.52          # ≥ 這個值 → 有寶可夢（跟上面的規則意見不同時標待確認）
+NCC_UNSURE = 0.45       # 判成空格但分數 ≥ 這個值 → 待確認
 
 
 def classify_occupancy(feats: list[tuple[float, float]]) -> list[tuple[bool, bool, float]]:
@@ -154,5 +158,9 @@ def classify_occupancy(feats: list[tuple[float, float]]) -> list[tuple[bool, boo
             or (v >= NOVELTY_WEAK + UNSURE_V and z >= Z_WEAK + UNSURE_Z) \
             or (v < NOVELTY_WEAK - UNSURE_V and z < Z_STRONG - UNSURE_Z) \
             or (v < NOVELTY_STRONG - UNSURE_V and z < Z_WEAK - UNSURE_Z)
+        if not occ and n >= NCC_OCC:
+            occ, clear = True, False
+        elif not occ and n >= NCC_UNSURE:
+            clear = False
         out.append((occ, not clear, z))
     return out

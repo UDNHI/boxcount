@@ -25,6 +25,7 @@ import base64
 import csv
 import html
 import io
+import json
 import os
 from collections import Counter
 
@@ -196,7 +197,7 @@ details summary{{cursor:pointer;font-weight:600;margin:8px 0}}
 </div>
 <p class="note">統計範圍：{len(photos)} 張照片（{len(photos)} 箱）。<b>尚未包含手持隊伍。</b><br>
 這裡算的是「箱子裡實際有的種類」，不是遊戲內圖鑑的「見過／捕獲」數字（那個請看遊戲內圖鑑畫面）。<br>
-拍照辨識看不出異色、性別（外觀不同的少數除外）、性格與個體值。待確認的格子請用 boxcount review 確認後重跑。</p>
+拍照辨識看不出異色、性別（外觀不同的少數除外）、性格與個體值。待確認的格子請到「逐格確認」確認，報表會自動更新。</p>
 
 <h2>擁有的種類（{len(sp_count)} 種，依全國編號）</h2><div class="grid">{have_tiles}</div>
 {"<h2>型態／母／蛋 明細</h2><table>" + form_rows + "</table>" if form_rows else ""}
@@ -205,8 +206,15 @@ details summary{{cursor:pointer;font-weight:600;margin:8px 0}}
 </body></html>"""
     with open(os.path.join(out_dir, "report.html"), "w", encoding="utf-8") as f:
         f.write(doc)
+    stats = {"photos": len(photos), "cells": len(final), "pokemon": len(occupied) - eggs, "eggs": eggs,
+             "species": len(sp_count), "region": region, "regional_have": have_reg,
+             "regional_total": len(regional), "national_have": have_nat, "national_max": nat_max,
+             "unsure": n_unsure, "confirmed": sum(r["source"] != "auto" for r in final)}
+    with open(os.path.join(out_dir, "summary.json"), "w", encoding="utf-8") as f:
+        json.dump(stats, f, ensure_ascii=False)
     print(f"寶可夢 {len(occupied) - eggs} 隻、蛋 {eggs}、{len(sp_count)} 種；{region} {have_reg}/{len(regional)}、全國 {have_nat}/{nat_max}；待確認 {n_unsure} 格")
     print(f"→ {os.path.join(out_dir, 'report.html')}")
+    return stats
 
 
 def main(argv=None):

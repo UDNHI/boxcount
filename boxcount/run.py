@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import csv
 import glob
+import json
 import os
 import shutil
 import subprocess
@@ -73,31 +74,53 @@ def _heic_to_jpg(src: str, dst: str) -> None:
 
 
 def process_photo(path: str, matcher: Matcher, grid: dict, out_dir: str,
-                  template: np.ndarray | None = None, reg: dict | None = None) -> list[dict]:
+                  template: np.ndarray | None = None, reg: dict | None = None,
+                  locator: "register.Locator | None" = None, corners_file: str | None = None,
+                  meta: dict | None = None) -> list[dict]:
+    """meta（若給）會填入這張照片的對位狀態：src、cc、ok、corners（原照片座標）、w、h。"""
     name = os.path.basename(path)
     stem = os.path.splitext(name)[0]
     img = load_image(path, out_dir)
     if img is None:
         print(f"  ! 讀不到 {name}（HEIC 請先轉成 JPG）")
         return []
-    corners = load_manual_corners(path)
-    src = "manual"
-    if corners is None:
-        corners, src = find_screen(img), "auto"
-    if corners is None:
-        print(f"  ! {name}：找不到螢幕，請在照片資料夾的 corners.json 手動指定四角")
+    if meta is not None:
+        meta.update(w=img.shape[1], h=img.shape[0], src="none", cc=None, ok=False, corners=None)
+    manual = load_manual_corners(path, corners_file)
+    if manual is not None:
+        tries = [(manual, "manual")]
+    else:
+        # 有範本時先用 UI 特徵找螢幕；不行再用螢幕邊緣找四邊形
+        tries = [(locator.corners(img) if locator else None, "tpl"), (None, "auto")]
+    best = None    # (cc, corners, src, warped)
+    for corners, src in tries:
+        if src == "auto":
+            if best is not None and best[0] >= 0.9:
+                break
+            corners = find_screen(img)
+        if corners is None:
+            continue
+        warped = warp(img, corners, WARP_SCALE)
+        cc = -1.0
+        if template is not None:
+            aligned, _, cc = register.refine(warped, template, reg)
+            if cc >= reg.get("min_cc", 0.8):
+                warped, src = aligned, src + "+ui"
+        if best is None or cc > best[0]:
+            best = (cc, corners, src, warped)
+    if best is None:
+        print(f"  ! {name}：找不到螢幕，請在網頁上手動對位")
         return []
+    cc, corners, src, warped = best
+    ok = template is None or src.endswith("+ui")
+    if not ok:
+        print(f"  ! {name}：UI 精細對位失敗（相關係數 {cc:.3f}），改用粗校正，結果可能偏移")
+    if meta is not None:
+        meta.update(src=src, cc=round(float(cc), 4) if template is not None else None, ok=bool(ok),
+                    corners=[[round(float(x), 1), round(float(y), 1)] for x, y in corners])
     dbg = os.path.join(out_dir, "debug")
     os.makedirs(dbg, exist_ok=True)
     cv2.imwrite(os.path.join(dbg, f"{stem}_corners.jpg"), draw_debug(img, corners))
-
-    warped = warp(img, corners, WARP_SCALE)
-    if template is not None:
-        aligned, H, cc = register.refine(warped, template, reg)
-        if cc >= reg.get("min_cc", 0.8):
-            warped, src = aligned, src + "+ui"
-        else:
-            print(f"  ! {name}：UI 精細對位失敗（相關係數 {cc:.3f}），改用粗校正，結果可能偏移")
     native = to_native(warped)
     cv2.imwrite(os.path.join(dbg, f"{stem}_native.png"), native)
     big = native if matcher.scale == 1 else (
@@ -140,35 +163,72 @@ def list_photos(d: str) -> list[str]:
     return sorted(p for p in glob.glob(os.path.join(d, "*")) if p.lower().endswith(PHOTO_EXT))
 
 
-def run(save: Save, scale: int = 1, no_register: bool = False) -> list[dict]:
+FIELDS = ["photo", "row", "col", "corners", "result", "unsure_empty", "novelty", "ncc1", "z",
+          "top1", "score1", "top2", "score2", "top3", "score3", "margin"]
+
+
+def load_photo_status(save: Save) -> dict:
+    p = os.path.join(save.out, "photos.json")
+    if not os.path.exists(p):
+        return {}
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def run(save: Save, scale: int = 1, no_register: bool = False, only: list[str] | None = None) -> list[dict]:
+    """辨識照片寫出 cells.csv。only：只重跑這幾張（其他照片沿用上次的結果）。"""
     paths = list_photos(save.photos)
     if not paths:
         raise SetupError(f"{save.photos} 裡沒有照片")
+    out = save.out
+    cells_csv = os.path.join(out, "cells.csv")
+    kept: dict[str, list[dict]] = {}
+    status = {}
+    if only is not None:
+        names = {os.path.basename(p) for p in paths}
+        if not set(only) <= names:
+            raise SetupError(f"找不到照片：{', '.join(sorted(set(only) - names))}")
+        if os.path.exists(cells_csv):
+            with open(cells_csv, encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    if r["photo"] not in only:
+                        kept.setdefault(r["photo"], []).append(r)
+        status = load_photo_status(save)
     grid = save.grid()
-    if not grid.get("verified"):
-        print(f"⚠️ {save.profile['name']} 的格子座標還沒用實拍照片量測過，請先跑 boxcount calibrate")
-    matcher = Matcher(load_refs(save.icon_dir), scale=scale)
     template = None
     if not no_register:
-        template = cv2.imread(save.template_path) if os.path.exists(save.template_path) else None
-        if template is None:
-            print(f"⚠️ 沒有 UI 範本（{save.template_path}），只做粗校正；請先跑 boxcount calibrate")
-    out = save.out
+        if not save.calibrated:
+            raise SetupError(f"{save.profile['name']} 還沒校正：先跑 boxcount calibrate {save.dir}"
+                             f"（每個遊戲只要做一次，結果存在 {save.calib_dir}）")
+        template = cv2.imread(save.template_path)
+    locator = register.Locator(template, save.profile["register"]) if template is not None else None
+    matcher = Matcher(load_refs(save.icon_dir, save.profile["national_max"]), scale=scale)
     os.makedirs(out, exist_ok=True)
     all_rows = []
     for p in paths:
+        name = os.path.basename(p)
+        if only is not None and name not in only:
+            all_rows += kept.get(name, [])
+            continue
         t = time.time()
-        rows = process_photo(p, matcher, grid, out, template, save.profile["register"])
-        print(f"  {os.path.basename(p)}：{len(rows)} 格，{time.time() - t:.1f}s")
+        meta: dict = {}
+        rows = process_photo(p, matcher, grid, out, template, save.profile["register"], locator,
+                             save.corners, meta)
+        status[name] = meta
+        print(f"  {name}：{len(rows)} 格，{time.time() - t:.1f}s")
         all_rows += rows
-    fields = ["photo", "row", "col", "corners", "result", "unsure_empty", "novelty", "ncc1", "z",
-              "top1", "score1", "top2", "score2", "top3", "score3", "margin"]
-    with open(os.path.join(out, "cells.csv"), "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=fields)
+    status = {k: v for k, v in status.items() if k in {os.path.basename(p) for p in paths}}
+    with open(cells_csv, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS)
         w.writeheader()
         w.writerows(all_rows)
+    with open(os.path.join(out, "photos.json"), "w", encoding="utf-8") as f:
+        json.dump(status, f, ensure_ascii=False, indent=1)
     n = sum(r["result"] != "empty" for r in all_rows)
-    print(f"→ {out}/cells.csv：{len(paths)} 張、{n} 格有寶可夢")
+    print(f"→ {cells_csv}：{len(paths)} 張、{n} 格有寶可夢")
+    bad = [k for k, v in status.items() if not v.get("ok")]
+    if bad:
+        print(f"! 對位失敗 {len(bad)} 張：{', '.join(bad)}（在網頁上點那張照片的「手動對位」）")
     return all_rows
 
 

@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from PIL import Image
 
+from .workspace import SetupError
+
 ALPHA_THRESHOLD = 128
 
 
@@ -41,7 +43,8 @@ def _parse(stem: str, female: bool):
     return no, form, female
 
 
-def load_refs(icon_dir: str) -> list[Ref]:
+def load_refs(icon_dir: str, national_max: int | None = None) -> list[Ref]:
+    """national_max：給的話會檢查 1～national_max 的圖示是否齊全，缺太多就停下來。"""
     files = []
     for f in sorted(os.listdir(icon_dir)):
         if f.endswith(".png") and f != "0.png":          # 0.png 是「？」佔位圖
@@ -72,4 +75,14 @@ def load_refs(icon_dir: str) -> list[Ref]:
                 r.aliases.append(key)
             continue
         by_hash[h] = Ref(key, no, form, fem, rgb, mask)
-    return list(by_hash.values())
+    refs = list(by_hash.values())
+    if national_max:
+        have = {r.national_no for r in refs} | {int(k.split("-")[0]) for r in refs for k in r.aliases
+                                                if k[0].isdigit()}
+        missing = [n for n in range(1, national_max + 1) if n not in have]
+        if len(missing) > national_max // 10:
+            raise SetupError(f"{icon_dir} 只找到 {national_max - len(missing)}/{national_max} 種圖示；"
+                             f"資料夾應該是 1.png～{national_max}.png（見 README「準備素材」）")
+        if missing:
+            print(f"⚠️ 缺 {len(missing)} 種圖示（這些種類認不出來）：{missing[:20]}")
+    return refs

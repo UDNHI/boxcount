@@ -8,7 +8,8 @@
 
 存檔資料夾（save）：一片卡帶一個，例如 saves/white2/
     save.json            {"game": "b2w2", "name": "白2"}
-    photos/              照片（HEIC/JPG/PNG）；corners.json 可手動指定螢幕四角
+    photos/              照片（HEIC/JPG/PNG）
+    corners.json         手動對位的螢幕四角（網頁上拖的）
     labels.csv           確認頁存下的標準答案
     overrides.csv        手寫修正（可選）
     out/                 程式產出
@@ -49,6 +50,15 @@ class Workspace:
     config: dict = field(default_factory=dict)
 
     @classmethod
+    def at(cls, root: str) -> "Workspace":
+        root = os.path.abspath(os.path.expanduser(root))
+        p = os.path.join(root, CONFIG_NAME)
+        if os.path.exists(p):
+            with open(p, "rb") as f:
+                return cls(root, tomllib.load(f))
+        return cls(root, {})
+
+    @classmethod
     def find(cls, start: str | None = None) -> "Workspace":
         """從 start（存檔資料夾）往上找 boxcount.toml；找不到再從目前目錄往上找。"""
         for s in filter(None, (start, os.getcwd())):
@@ -64,11 +74,45 @@ class Workspace:
                 d = parent
         return cls(os.path.abspath(os.getcwd()), {})
 
+    @property
+    def config_path(self) -> str:
+        return os.path.join(self.root, CONFIG_NAME)
+
+    def set_config(self, section: str, key: str, value: str) -> None:
+        """改一個設定值並寫回 boxcount.toml（只支援「區段 → 字串」這種簡單結構）。"""
+        self.config.setdefault(section, {})[key] = value
+        os.makedirs(self.root, exist_ok=True)
+        lines = ["# boxcount 工作區設定（由程式寫入，也可以手動修改）"]
+        for sec, kv in self.config.items():
+            lines.append(f"\n[{sec}]")
+            for k, v in kv.items():
+                lines.append(f'{k} = "{str(v).replace(chr(92), "/")}"')
+        with open(self.config_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+
+    @property
+    def saves_dir(self) -> str:
+        return self.path("saves")
+
+    def list_saves(self) -> list["Save"]:
+        out = []
+        if os.path.isdir(self.saves_dir):
+            for n in sorted(os.listdir(self.saves_dir)):
+                if os.path.exists(os.path.join(self.saves_dir, n, "save.json")):
+                    try:
+                        out.append(Save.open(os.path.join(self.saves_dir, n)))
+                    except SetupError:
+                        pass
+        return out
+
     def path(self, p: str) -> str:
         return p if os.path.isabs(p) else os.path.join(self.root, p)
 
     def icon_dir(self, icon_set: str) -> str:
         p = self.config.get("icons", {}).get(icon_set)
+        if not self.config:
+            raise SetupError(f"找不到 {CONFIG_NAME}：把 boxcount.example.toml 複製成 {CONFIG_NAME}"
+                             f"（放在 {self.root} 或存檔資料夾的上層），填上圖示資料夾路徑")
         if not p:
             raise SetupError(f"{CONFIG_NAME} 沒有設定 [icons] {icon_set} 的資料夾（見 README「準備素材」）")
         p = self.path(p)
@@ -119,6 +163,7 @@ class Save:
     out = property(lambda s: os.path.join(s.dir, "out"))
     labels = property(lambda s: os.path.join(s.dir, "labels.csv"))
     overrides = property(lambda s: os.path.join(s.dir, "overrides.csv"))
+    corners = property(lambda s: os.path.join(s.dir, "corners.json"))   # 手動指定的螢幕四角
 
     @property
     def icon_dir(self) -> str:
@@ -131,6 +176,11 @@ class Save:
     @property
     def template_path(self) -> str:
         return os.path.join(self.calib_dir, "ui_template.png")
+
+    @property
+    def calibrated(self) -> bool:
+        return (os.path.exists(self.template_path)
+                and os.path.exists(os.path.join(self.calib_dir, "grid.json")))
 
     def grid(self) -> dict:
         """校正結果優先，否則用設定檔的預設值。"""
