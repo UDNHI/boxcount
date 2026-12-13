@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.egg-info/
+build/
+dist/
+.DS_Store
+
+# 使用者自備素材與產出：含遊戲圖像、照片，不公開
+boxcount.toml
+icons/
+data/
+calibration/
+saves/
+photos/
+output/
+labels.csv
+overrides.csv
+HANDOFF.md

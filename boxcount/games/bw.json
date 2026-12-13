@@ -1,0 +1,11 @@
+{
+  "id": "bw",
+  "name": "Black / White",
+  "icons": "gen5",
+  "national_max": 649,
+  "regional_dex": {"pokedex": "original-unova", "name": "合眾"},
+  "grid": {"origin_x": 11, "origin_y": 30, "pitch_x": 24, "pitch_y": 24, "cols": 6, "rows": 5,
+           "verified": false},
+  "register": {"exclude": [[10, 36, 162, 165], [33, 12, 141, 35]], "border": 3, "min_cc": 0.8},
+  "note": "暫用 b2w2 的數值；第一次用請先跑 boxcount calibrate 量測"
+}

@@ -1,0 +1,4 @@
+# 工作區設定：複製成 boxcount.toml 後修改路徑
+# gen5：第五世代箱子圖示（veekun 圖示包的 icons/old，含 female/ 子資料夾）
+[icons]
+gen5 = "icons/old"

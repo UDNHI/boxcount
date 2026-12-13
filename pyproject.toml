@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "boxcount"
+version = "0.1.0"
+description = "拍 DS 的 PC 箱子畫面，數出箱子裡的寶可夢（第五世代）"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["opencv-python>=4.8", "numpy>=1.26", "Pillow>=10"]
+
+[project.optional-dependencies]
+heic = ["pillow-heif>=0.16"]
+
+[project.scripts]
+boxcount = "boxcount.cli:main"
+
+[tool.setuptools]
+packages = ["boxcount"]
+
+[tool.setuptools.package-data]
+boxcount = ["games/*.json"]
