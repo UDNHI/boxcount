@@ -12,6 +12,7 @@ dependencies = ["opencv-python>=4.8", "numpy>=1.26", "Pillow>=10"]
 
 [project.optional-dependencies]
 heic = ["pillow-heif>=0.16"]
+app = ["pywebview>=5"]      # 打包成 App 時：介面開在 App 自己的視窗
 
 [project.scripts]
 boxcount = "boxcount.cli:main"

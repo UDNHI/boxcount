@@ -73,6 +73,18 @@ def _heic_to_jpg(src: str, dst: str) -> None:
     raise SetupError("讀 HEIC 需要 pillow-heif：pip install pillow-heif（或先把照片轉成 JPG）")
 
 
+def grid_view(native: np.ndarray, grid: dict, scale: int = 4) -> np.ndarray:
+    """放大的畫面＋每格一個「間距大小、置中」的紅框和中心十字：十字應該落在寶可夢圖示中央。"""
+    big = cv2.resize(native, (256 * scale, 192 * scale), interpolation=cv2.INTER_NEAREST)
+    hx, hy = grid["pitch_x"] / 2, grid["pitch_y"] / 2
+    for _, _, x, y in cell_origins(grid):
+        cx, cy = x + 16, y + 16
+        cv2.rectangle(big, (int((cx - hx) * scale), int((cy - hy) * scale)),
+                      (int((cx + hx) * scale) - 1, int((cy + hy) * scale) - 1), (40, 40, 230), max(1, scale // 2))
+        cv2.drawMarker(big, (cx * scale, cy * scale), (0, 230, 255), cv2.MARKER_CROSS, 3 * scale, max(1, scale // 2))
+    return big
+
+
 def process_photo(path: str, matcher: Matcher, grid: dict, out_dir: str,
                   template: np.ndarray | None = None, reg: dict | None = None,
                   locator: "register.Locator | None" = None, corners_file: str | None = None,
@@ -128,8 +140,7 @@ def process_photo(path: str, matcher: Matcher, grid: dict, out_dir: str,
         cv2.resize(warped, (256 * matcher.scale, 192 * matcher.scale), interpolation=cv2.INTER_AREA))
     big_rgb = normalize_colors(cv2.cvtColor(big, cv2.COLOR_BGR2RGB))
 
-    # 除錯圖：格子框
-    gv = cv2.resize(native, (1024, 768), interpolation=cv2.INTER_NEAREST)
+    gv = grid_view(native, grid)        # 網頁上看的格子檢查圖
     native_rgb = normalize_colors(cv2.cvtColor(native, cv2.COLOR_BGR2RGB))
     lab = cv2.copyMakeBorder(cv2.cvtColor(native_rgb, cv2.COLOR_RGB2Lab).astype(np.float32),
                              8, 8, 8, 8, cv2.BORDER_REPLICATE)
@@ -137,7 +148,6 @@ def process_photo(path: str, matcher: Matcher, grid: dict, out_dir: str,
     os.makedirs(cdir, exist_ok=True)
     rows, feats = [], []
     for r, c, x, y in cell_origins(grid):
-        cv2.rectangle(gv, (x * 4, y * 4), ((x + 32) * 4 - 1, (y + 32) * 4 - 1), (0, 0, 255), 1)
         cell = crop_cell(big_rgb, x, y, matcher.scale, matcher.pad)
         cv2.imwrite(os.path.join(cdir, f"{stem}_r{r}c{c}.png"),
                     cv2.cvtColor(crop_cell(native_rgb, x, y, 1, 2), cv2.COLOR_RGB2BGR))
@@ -155,7 +165,9 @@ def process_photo(path: str, matcher: Matcher, grid: dict, out_dir: str,
         row["result"] = row["top1"] if occ else "empty"
         row["unsure_empty"] = int(unsure)
         row["z"] = round(z, 2)
-    cv2.imwrite(os.path.join(dbg, f"{stem}_grid.png"), gv)
+    cv2.imwrite(os.path.join(dbg, f"{stem}_grid.jpg"), gv, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    cv2.imwrite(os.path.join(dbg, f"{stem}_thumb.jpg"), cv2.resize(gv, (384, 288), interpolation=cv2.INTER_AREA),
+                [cv2.IMWRITE_JPEG_QUALITY, 85])
     return rows
 
 

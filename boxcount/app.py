@@ -79,6 +79,7 @@ class App:
         self.job: Job | None = None
         self.lock = threading.Lock()
         self._refs_cache: dict = {}
+        self.native = False      # App 視窗（launcher）裡執行：可以從本機路徑複製檔案
 
     # ── 狀態 ──
     def setup_state(self) -> dict:
@@ -127,8 +128,23 @@ class App:
                            for n, v in status.items() if n in done_photos},
                 "calibrated": s.calibrated, "photos": photos, "summary": summ,
                 "stale": bool(photos) and (set(photos) != done_photos or newest_photo > cells_t),
-                "thumbs": {n: f"/s/{urllib.parse.quote(sid)}/file/out/debug/{os.path.splitext(n)[0]}_native.png"
-                           for n in photos if n in done_photos}}
+                "thumbs": {n: self._debug_urls(s, sid, n) for n in photos if n in done_photos}}
+
+    @staticmethod
+    def _debug_urls(s: Save, sid: str, name: str) -> dict:
+        """縮圖與放大圖（帶格子框）；舊版辨識結果沒有就用原生畫面。網址帶修改時間，重跑後瀏覽器才會換圖。"""
+        stem = os.path.splitext(name)[0]
+        base = f"/s/{urllib.parse.quote(sid)}/file/out/debug/"
+        d = os.path.join(s.out, "debug")
+
+        def url(*cands):
+            for c in cands:
+                p = os.path.join(d, c)
+                if os.path.exists(p):
+                    return f"{base}{urllib.parse.quote(c)}?t={int(os.path.getmtime(p))}"
+            return None
+        return {"small": url(f"{stem}_thumb.jpg", f"{stem}_native.png"),
+                "big": url(f"{stem}_grid.jpg", f"{stem}_native.png")}
 
     def accuracy(self, s: Save) -> dict | None:
         from .evaluate import evaluate
@@ -267,12 +283,16 @@ class App:
             summarize(s)
         return self.start("process", os.path.basename(s.dir), fn, total=1)
 
-    def finish_icons(self) -> dict:
-        """在上傳的資料夾裡找出第五世代圖示那一層（1.png～649.png、32×32），搬到 icons/gen5。"""
+    @staticmethod
+    def _find_icon_set(top: str) -> tuple[int, str] | None:
+        """找出第五世代圖示那一層（1.png～649.png、32×32）。回傳 (種數, 資料夾)。"""
         from PIL import Image
-        up = self.ws.path(ICON_UPLOAD)
-        best = None
-        for root, _, files in os.walk(up):
+        best, seen = None, 0
+        for root, dirs, files in os.walk(top):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            seen += 1
+            if seen > 5000:          # 選到太大的資料夾（例如整個家目錄）就別找了
+                break
             nums = {int(f[:-4]) for f in files if re.fullmatch(r"\d+\.png", f) and 1 <= int(f[:-4]) <= 649}
             if len(nums) < 580:
                 continue
@@ -281,16 +301,50 @@ class App:
                     continue
             if best is None or len(nums) > best[0]:
                 best = (len(nums), root)
-        if best is None:
-            raise SetupError("在選的資料夾裡找不到第五世代圖示（需要 1.png～649.png、每張 32×32）")
+        return best
+
+    def _install_icons(self, src: str, move: bool) -> dict:
         dest = self.ws.path(ICON_DEST)
         if os.path.exists(dest):
             shutil.rmtree(dest)
-        shutil.move(best[1], dest)
-        shutil.rmtree(up, ignore_errors=True)
+        if move:
+            shutil.move(src, dest)
+        else:
+            shutil.copytree(src, dest, ignore=lambda d, names: [
+                n for n in names if not os.path.isdir(os.path.join(d, n)) and not ICON_FILE_RE.match(n.lower())])
         self.ws.set_config("icons", "gen5", ICON_DEST.replace(os.sep, "/"))
-        refs = self.refs(dest)
-        return {"count": len(refs), "species": best[0]}
+        return {"count": len(self.refs(dest))}
+
+    def finish_icons(self) -> dict:
+        """網頁上傳的圖示資料夾：找出第五世代那一層，搬到 icons/gen5。"""
+        up = self.ws.path(ICON_UPLOAD)
+        best = self._find_icon_set(up)
+        if best is None:
+            raise SetupError("在選的資料夾裡找不到第五世代圖示（需要 1.png～649.png、每張 32×32）")
+        r = self._install_icons(best[1], move=True)
+        shutil.rmtree(up, ignore_errors=True)
+        return {**r, "species": best[0]}
+
+    def icons_from_path(self, path: str) -> dict:
+        """App 用系統開檔視窗選的資料夾：直接從原處複製（原資料夾不動）。"""
+        if not path or not os.path.isdir(path):
+            raise SetupError("找不到這個資料夾")
+        best = self._find_icon_set(path)
+        if best is None:
+            raise SetupError("在選的資料夾裡找不到第五世代圖示（需要 1.png～649.png、每張 32×32）")
+        return {**self._install_icons(best[1], move=False), "species": best[0]}
+
+    def photos_from_paths(self, s: Save, paths: list) -> dict:
+        os.makedirs(s.photos, exist_ok=True)
+        added, skipped = [], []
+        for p in paths if isinstance(paths, list) else []:
+            name = os.path.basename(str(p))
+            if not name.lower().endswith(PHOTO_EXT) or not NAME_RE.match(name) or not os.path.isfile(p):
+                skipped.append(name)
+                continue
+            shutil.copy2(p, os.path.join(s.photos, name))
+            added.append(name)
+        return {"added": added, "skipped": skipped}
 
 
 # ── HTTP ─────────────────────────────────────────────────────────────
@@ -379,7 +433,7 @@ def make_handler(app: App):
                                "calibrated": os.path.exists(os.path.join(app.ws.calib_dir(g), "grid.json"))}
                               for g in list_games()],
                     "saves": [app.save_summary(s) for s in app.ws.list_saves()],
-                    "job": app.job.to_dict() if app.job else None})
+                    "job": app.job.to_dict() if app.job else None, "native": app.native})
             if p == ["api", "job"]:
                 return self._json(app.job.to_dict() if app.job else None)
             if p[0] == "api" and len(p) == 5 and p[1] == "saves" and p[3] == "photo":
@@ -401,7 +455,15 @@ def make_handler(app: App):
                 if p[2] == "preview" and len(p) == 4:
                     return self._file(app.preview(s, p[3]), "image/jpeg")
                 if p[2] == "report":
-                    return self._file(os.path.join(s.out, "report.html"))
+                    rp = os.path.join(s.out, "report.html")
+                    if not os.path.isfile(rp):
+                        return self._send(404, b"not found", "text/plain")
+                    with open(rp, encoding="utf-8") as f:
+                        html = f.read()
+                    back = (f'<div style="font:14px -apple-system,sans-serif;padding:10px 16px;background:#f3f4f6;'
+                            f'border-bottom:1px solid #e5e7eb"><a href="/#/s/{urllib.parse.quote(p[1])}">← 回卡帶</a></div>')
+                    html = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + back, html, count=1)
+                    return self._send(200, html.encode(), "text/html; charset=utf-8")
                 if p[2] == "file" and len(p) > 3 and p[3] == "out":
                     return self._file(self._safe_join(s.out, p[4:]))
             self._send(404, b"not found", "text/plain")
@@ -442,6 +504,18 @@ def make_handler(app: App):
                 return self._json({"ok": True})
             if p == ["api", "setup", "icons", "finish"]:
                 return self._json(app.finish_icons())
+            if p == ["api", "open-folder"]:
+                from .launcher import open_folder
+                open_folder(app.ws.root)
+                return self._json({"ok": True})
+            if p == ["api", "setup", "icons", "from-path"]:
+                if not app.native:
+                    raise SetupError("只有 App 視窗能用")
+                return self._json(app.icons_from_path(json.loads(body or b"{}").get("path")))
+            if p[0] == "api" and len(p) == 5 and p[1] == "saves" and p[3:] == ["photos", "from-paths"]:
+                if not app.native:
+                    raise SetupError("只有 App 視窗能用")
+                return self._json(app.photos_from_paths(app.save(p[2]), json.loads(body or b"{}").get("paths")))
             if p == ["api", "setup", "data"]:
                 job = app.start("data", None, lambda: data.build(app.ws.data_dir))
                 return self._json(job.to_dict())
@@ -477,18 +551,52 @@ def make_handler(app: App):
     return H
 
 
-def serve(ws: Workspace, port: int = 8765, open_browser: bool = True):
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        # 原版會對 127.0.0.1 做反向 DNS 查詢（getfqdn）：打包成 App 時會卡住，
+        # 新版 macOS 還可能因此跳出「尋找區域網路裝置」的權限詢問。只開在本機，用不到。
+        import socketserver
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+def make_server(ws: Workspace, port: int = 8765) -> tuple[App, "_Server", str]:
+    """在 port～port+19 找一個空的連接埠開服務（還沒開始收請求）。"""
     app = App(ws)
-    httpd = None
     for p in range(port, port + 20):
         try:
-            httpd = ThreadingHTTPServer(("127.0.0.1", p), make_handler(app))
+            httpd = _Server(("127.0.0.1", p), make_handler(app))
             break
         except OSError:
             continue
-    if httpd is None:
+    else:
         raise SetupError(f"連接埠 {port}～{port + 19} 都被占用")
-    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
+    return app, httpd, f"http://127.0.0.1:{httpd.server_address[1]}/"
+
+
+def find_running(ws: Workspace, port: int = 8765) -> str | None:
+    """同一個工作區已經有 boxcount 在跑 → 回傳它的網址。"""
+    import urllib.request
+    for p in range(port, port + 20):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{p}/api/state", timeout=0.5) as r:
+                d = json.load(r)
+        except Exception:   # noqa: BLE001
+            continue
+        if isinstance(d, dict) and d.get("workspace") == ws.root:
+            return f"http://127.0.0.1:{p}/"
+    return None
+
+
+def ensure_workspace(ws: Workspace) -> None:
+    if not os.path.exists(ws.config_path):
+        ws.set_config("data", "dir", "data")      # 建立 boxcount.toml，讓存檔資料夾找得到工作區
+
+
+def serve(ws: Workspace, port: int = 8765, open_browser: bool = True):
+    _, httpd, url = make_server(ws, port)
     print(f"boxcount {__version__}　工作區：{ws.root}")
     print(f"在瀏覽器打開：{url}　（關掉這個視窗或按 Ctrl+C 結束）")
     if open_browser:
@@ -511,6 +619,5 @@ def main(argv=None):
         ws = Workspace.find()
         if not ws.config:
             ws = Workspace.at(DEFAULT_WS)
-    if not os.path.exists(ws.config_path):
-        ws.set_config("data", "dir", "data")      # 建立 boxcount.toml，讓存檔資料夾找得到工作區
+    ensure_workspace(ws)
     serve(ws, a.port, not a.no_open)

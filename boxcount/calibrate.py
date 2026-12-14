@@ -98,19 +98,20 @@ def search_grid(maps: list[np.ndarray], cols: int, rows: int) -> list[tuple[floa
     H, W = maps[0].shape
     stack = np.stack(maps)                      # (n, H, W)
     results = []
-    for px in PITCH_RANGE:
-        for py in PITCH_RANGE:
-            nx, ny = W - (cols - 1) * px, H - (rows - 1) * py
-            if nx <= 0 or ny <= 0:
-                continue
-            acc = np.zeros((ny, nx), np.float32)
-            for r in range(rows):
-                for c in range(cols):
-                    acc += stack[:, r * py:r * py + ny, c * px:c * px + nx].mean(0)
-            acc /= rows * cols
-            oy, ox = np.unravel_index(int(acc.argmax()), acc.shape)
-            results.append((float(acc[oy, ox]), {"origin_x": int(ox), "origin_y": int(oy),
-                                                 "pitch_x": px, "pitch_y": py}))
+    # 箱子的格子是正方形（第五世代實拍：24×24）：橫豎間距分開找只會多一個出錯的方向
+    for p in PITCH_RANGE:
+        px = py = p
+        nx, ny = W - (cols - 1) * px, H - (rows - 1) * py
+        if nx <= 0 or ny <= 0:
+            continue
+        acc = np.zeros((ny, nx), np.float32)
+        for r in range(rows):
+            for c in range(cols):
+                acc += stack[:, r * py:r * py + ny, c * px:c * px + nx].mean(0)
+        acc /= rows * cols
+        oy, ox = np.unravel_index(int(acc.argmax()), acc.shape)
+        results.append((float(acc[oy, ox]), {"origin_x": int(ox), "origin_y": int(oy),
+                                             "pitch_x": px, "pitch_y": py}))
     results.sort(key=lambda t: -t[0])
     # 去掉彼此只差 1 px 的重複
     uniq = []
@@ -157,10 +158,20 @@ def calibrate(save: Save, grid_only: bool = False) -> dict:
 
     print("3/3 搜尋格子座標")
     natives = []
-    for w in warped:
+    locator = None
+    for name, w in zip(names, warped):
         a, _, cc = register.refine(w, tpl, reg)
+        if cc < reg.get("min_cc", 0.8):
+            # 用螢幕邊緣找的四角不準（例如淺色壁紙）：改用剛建好的 UI 範本在原照片裡找螢幕
+            locator = locator or register.Locator(tpl, reg)
+            img = load_image(os.path.join(save.photos, name), save.out)
+            q = locator.corners(img) if img is not None else None
+            if q is not None:
+                a, _, cc = register.refine(warp(img, q, WARP_SCALE), tpl, reg)
         if cc >= reg.get("min_cc", 0.8):
             natives.append(to_native(a))
+        else:
+            print(f"  ! {name}：對位失敗，不用來量格子")
     if len(natives) < 2:
         raise SetupError(f"只有 {len(natives)} 張照片對位成功，無法量測格子。請多放幾張不同箱子的照片"
                          "（建議 5 張以上），拍的時候正面、整個螢幕入鏡、避免反光")

@@ -29,7 +29,12 @@ input[type=text],select{font:inherit;border:1px solid var(--line);border-radius:
 .drop.over{border-color:var(--accent);background:#eff6ff}
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px}
 .thumb{font-size:12px;color:var(--muted);text-align:center}
-.thumb img{width:100%;image-rendering:pixelated;border-radius:4px;border:1px solid var(--line);display:block}
+.thumb img{width:100%;border-radius:4px;border:1px solid var(--line);display:block;cursor:zoom-in}
+.thumb .nm{display:flex;justify-content:space-between;align-items:center;gap:4px;margin-top:3px}
+.lb{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:9;padding:12px}
+.lbbox{background:#fff;border-radius:12px;padding:14px 16px;max-width:min(1060px,100%);max-height:100%;overflow:auto}
+.lbbox img{display:block;max-width:100%;max-height:70vh;border-radius:6px;margin:8px 0}
+header .hbtn{font-size:13px;padding:4px 10px}
 .thumb .ph{aspect-ratio:4/3;border:1px solid var(--line);border-radius:4px;display:grid;place-items:center;background:#fafafa}
 .bar{height:8px;background:#e5e7eb;border-radius:4px;overflow:hidden;margin:8px 0}
 .bar div{height:100%;background:var(--accent);transition:width .3s}
@@ -38,7 +43,6 @@ input[type=text],select{font:inherit;border:1px solid var(--line);border-radius:
 .kpi div{border:1px solid var(--line);border-radius:8px;padding:8px 14px;background:#fafbfc}
 .kpi b{display:block;font-size:20px}
 details summary{cursor:pointer;color:var(--accent)}
-img.check{max-width:100%;border:1px solid var(--line);border-radius:6px;margin-top:8px}
 .notice{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;margin:8px 0}
 .notice.bad{background:#fef2f2;border-color:#fecaca}
 .thumb.bad img,.thumb.bad .ph{border:2px solid var(--err)}
@@ -53,7 +57,7 @@ img.check{max-width:100%;border:1px solid var(--line);border-radius:6px;margin-t
 #loupe{position:absolute;top:8px;left:8px;width:150px;height:150px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #0006;pointer-events:none;display:none}
 </style></head>
 <body>
-<header><h1><a href="#/">boxcount</a></h1><span class="muted small">拍 DS 箱子畫面，數出寶可夢</span><span class="ws" id="ws"></span></header>
+<header><h1><a href="#/">boxcount</a></h1><span class="muted small">拍 DS 箱子畫面，數出寶可夢</span><span class="ws" id="ws"></span><button class="hbtn" id="openws" title="打開資料夾">打開資料夾</button></header>
 <main id="main"><p class="muted">載入中…</p></main>
 <script>
 const $ = s => document.querySelector(s);
@@ -71,6 +75,10 @@ const post = (p, body) => api(p, {method: 'POST', body: body ? JSON.stringify(bo
 let S = null, poller = null;
 
 async function load() { S = await api('/api/state'); $('#ws').textContent = '資料夾：' + S.workspace; }
+$('#openws').onclick = () => post('/api/open-folder').catch(e => alert(e.message));
+// App 視窗（pywebview）：用系統的開檔視窗
+const nativeApi = () => new Promise(r => window.pywebview && window.pywebview.api ? r(window.pywebview.api)
+  : window.addEventListener('pywebviewready', () => r(window.pywebview.api), {once: true}));
 
 function route() {
   clearInterval(poller); poller = null;
@@ -115,7 +123,8 @@ function setupCard(st) {
     <p class="small">程式要拿每格跟寶可夢的箱子圖示比對。圖示屬於遊戲的權利人，所以不附在程式裡，請自己準備一份
     <b>第五世代箱子圖示</b>（32×32 的 PNG，檔名是全國編號：1.png～649.png）。
     例如 veekun 的「Pokémon icons」圖示包，解壓縮後直接選整個資料夾就好，程式會自己找到第五世代那一組。</p>
-    <div class="row"><label class="btn primary">選擇圖示資料夾…<input type="file" id="iconsdir" webkitdirectory multiple hidden></label>
+    <div class="row">${S.native ? '<button class="primary" id="iconsnative">選擇圖示資料夾…</button>'
+      : '<label class="btn primary">選擇圖示資料夾…<input type="file" id="iconsdir" webkitdirectory multiple hidden></label>'}
     <span class="small" id="iconmsg">${st.icons_msg && st.icons_msg !== '還沒有參考圖示' ? `<span class="err">${esc(st.icons_msg)}</span>` : ''}</span></div>
     <div class="bar" id="iconbar" hidden><div style="width:0"></div></div>`}
   </div></div>
@@ -146,6 +155,15 @@ function bindSetup(st) {
       msg.innerHTML = `<span class="okc">完成：${r.species} 種</span>`;
       setTimeout(pageHome, 600);
     } catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  };
+  const nb = $('#iconsnative');
+  if (nb) nb.onclick = async () => {
+    const msg = $('#iconmsg');
+    const path = await (await nativeApi()).pick_folder();
+    if (!path) return;
+    msg.textContent = '複製中…'; nb.disabled = true;
+    try { const r = await post('/api/setup/icons/from-path', {path}); msg.innerHTML = `<span class="okc">完成：${r.species} 種</span>`; setTimeout(pageHome, 600); }
+    catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; nb.disabled = false; }
   };
   const dl = $('#dl');
   if (dl) dl.onclick = async () => {
@@ -197,11 +215,11 @@ async function pageSave(id) {
     <div class="drop" id="drop">把照片拖到這裡，或<b>點這裡選擇</b><input type="file" id="pick" multiple accept=".jpg,.jpeg,.png,.heic,image/*" hidden></div>
     <div class="small" id="upmsg"></div>
     ${badPhotos.length ? `<div class="notice bad small">有 ${badPhotos.length} 張照片沒對準螢幕（${badPhotos.map(esc).join('、')}），那幾箱的結果可能不準。請點下面紅框照片的「手動對位」，把四個點拖到螢幕四角。</div>` : ''}
-    ${hasPhotos ? `<details ${s.photos.length <= 8 || badPhotos.length ? 'open' : ''} style="margin-top:10px"><summary>${s.photos.length} 張照片</summary><div class="thumbs">` +
-      s.photos.map(n => { const st = s.status[n], bad = st && !st.ok;
-        return `<div class="thumb ${bad ? 'bad' : ''}">${s.thumbs[n] ? `<img src="${s.thumbs[n]}" loading="lazy">` : '<div class="ph">未辨識</div>'}${esc(n)}
-        ${bad ? '<div class="st err">對位失敗，結果可能不準</div>' : st && st.manual ? '<div class="st">已手動對位</div>' : ''}
-        <button data-fix="${esc(n)}" ${bad ? 'class="primary"' : ''}>${bad ? '手動對位' : '調整位置'}</button></div>`; }).join('') + `</div></details>` : ''}
+    ${hasPhotos ? `<p class="small muted" style="margin:12px 0 0">${s.photos.length} 張照片${Object.keys(s.thumbs).length ? '。點縮圖放大檢查：每格的黃色十字應該落在寶可夢圖示中央，整張偏掉就按「調整位置」' : ''}</p><div class="thumbs">` +
+      s.photos.map(n => { const st = s.status[n], bad = st && !st.ok, t = s.thumbs[n];
+        return `<div class="thumb ${bad ? 'bad' : ''}">${t ? `<img src="${t.small}" loading="lazy" data-zoom="${esc(n)}">` : '<div class="ph">未辨識</div>'}
+        <div class="nm"><span>${esc(n)}</span>${t ? `<button data-fix="${esc(n)}" ${bad ? 'class="primary"' : ''}>${bad ? '手動對位' : '調整位置'}</button>` : ''}</div>
+        ${bad ? '<div class="st err">對位失敗，結果可能不準</div>' : st && st.manual ? '<div class="st">已手動對位</div>' : ''}</div>`; }).join('') + `</div>` : ''}
   </div></div>`;
 
   const calNote = s.calibrated ? '' : `<div class="notice small">第一次用「${esc(s.game_name)}」：會先用這些照片自動校正（約 1～2 分鐘，需要至少 3 張、建議 5 張以上不同的箱子，箱子越滿越好）。</div>`;
@@ -210,16 +228,16 @@ async function pageSave(id) {
     <div class="row"><button class="primary" id="go" ${!hasPhotos || running ? 'disabled' : ''}>${m ? '重新辨識' : '開始辨識'}</button>
     ${running && !job ? '<span class="small muted">另一片卡帶正在處理中…</span>' : ''}</div>
     <div id="job" style="margin-top:10px">${job ? jobHtml(job) : ''}</div>
-    ${s.calibrated ? `<details style="margin-top:10px"><summary>校正檢查圖</summary>
-      <p class="small">每個黃色十字應該在寶可夢圖示的中央。如果整排都偏掉，按「重新校正」（會用這片卡帶的照片重做）。</p>
-      <img class="check" src="/calib/${s.game}/grid_check.png?${Date.now()}"><div class="row" style="margin-top:8px"><button id="recal" ${running ? 'disabled' : ''}>重新校正</button></div></details>` : ''}
+    ${s.calibrated ? `<details style="margin-top:10px"><summary class="small">進階：重新校正</summary>
+      <p class="small">只有在<b>很多張</b>照片的十字都偏到同一邊時才需要：用這片卡帶的全部照片重新量「${esc(s.game_name)}」的畫面與格子位置，再重新辨識。</p>
+      <button id="recal" ${running ? 'disabled' : ''}>重新校正</button></details>` : ''}
   </div></div>`;
 
   h += `<div class="step"><div class="num ${m && m.confirmed === m.cells ? 'done' : ''}">3</div><div style="flex:1"><h3>結果</h3>`;
   if (m) {
     h += `<div class="kpi"><div><b>${m.pokemon}</b>隻</div><div><b>${m.species}</b>種</div><div><b>${m.eggs}</b>蛋</div>
       <div><b>${m.regional_have}/${m.regional_total}</b>${esc(m.region)}圖鑑</div><div><b>${m.national_have}/${m.national_max}</b>全國圖鑑</div></div>
-      <div class="row"><a class="btn primary" href="/s/${encodeURIComponent(id)}/review">逐格確認</a><a class="btn" href="/s/${encodeURIComponent(id)}/report" target="_blank">看報表</a></div>
+      <div class="row"><a class="btn primary" href="/s/${encodeURIComponent(id)}/review">逐格確認</a><a class="btn" href="/s/${encodeURIComponent(id)}/report">看報表</a></div>
       <p class="small" style="margin-top:10px">已確認 ${m.confirmed}/${m.cells} 格${m.unsure ? `，<span class="warn">程式沒把握而你還沒看的：${m.unsure} 格</span>` : ''}。
       逐格確認時改正的答案會直接用在報表上。</p>
       ${acc ? `<p class="small muted">程式在你確認過的 ${acc.total} 格中答對 ${acc.ok} 格（${(100 * acc.ok / acc.total).toFixed(1)}%）。</p>` : ''}`;
@@ -229,7 +247,16 @@ async function pageSave(id) {
 
   // 上傳
   const drop = $('#drop'), pick = $('#pick');
-  drop.onclick = () => pick.click();
+  drop.onclick = async () => {
+    if (!S.native) return pick.click();
+    const paths = await (await nativeApi()).pick_photos();
+    if (!paths || !paths.length) return;
+    $('#upmsg').textContent = `複製 ${paths.length} 張照片…`;
+    try { const r = await post(`/api/saves/${encodeURIComponent(id)}/photos/from-paths`, {paths});
+      if (r.skipped.length) alert('略過（不是 JPG／PNG／HEIC）：' + r.skipped.join('、'));
+      pageSave(id); }
+    catch (e) { $('#upmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  };
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
   drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); upload([...e.dataTransfer.files]); };
@@ -252,7 +279,35 @@ async function pageSave(id) {
   $('#go').onclick = () => start('process');
   if ($('#recal')) $('#recal').onclick = () => { if (confirm('用這片卡帶的照片重新校正，並重新辨識？')) start('recalibrate'); };
   document.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => cornerEditor(id, b.dataset.fix, running));
+  document.querySelectorAll('[data-zoom]').forEach(im => im.onclick = () => lightbox(id, s, im.dataset.zoom, running));
   if (job && job.state === 'running') watchJob(() => pageSave(id), j => { $('#job').innerHTML = jobHtml(j); });
+}
+
+// ── 放大檢查：帶格子框的畫面，可以前後翻、直接調整位置 ───────────────
+function lightbox(id, s, name, running) {
+  const list = s.photos.filter(n => s.thumbs[n]);
+  let i = list.indexOf(name);
+  const ov = document.createElement('div');
+  ov.className = 'lb';
+  document.body.appendChild(ov);
+  const close = () => { ov.remove(); document.removeEventListener('keydown', key); };
+  const show = () => {
+    const n = list[i], st = s.status[n] || {};
+    ov.innerHTML = `<div class="lbbox"><div class="row"><b>${esc(n)}</b><span class="small muted">${i + 1}/${list.length}</span>
+      ${st.ok === false ? '<span class="small err">對位失敗，結果可能不準</span>' : st.manual ? '<span class="small muted">已手動對位</span>' : ''}</div>
+      <img src="${s.thumbs[n].big}">
+      <p class="small muted" style="margin:0 0 8px">每格的黃色十字應該落在寶可夢圖示中央。整張偏掉就按「調整位置」，把四個點拖到螢幕四角。</p>
+      <div class="row"><button id="lbprev" ${i ? '' : 'disabled'}>← 上一張</button><button id="lbnext" ${i < list.length - 1 ? '' : 'disabled'}>下一張 →</button>
+      <button id="lbfix" ${st.ok === false ? 'class="primary"' : ''}>調整位置</button><button id="lbclose">關閉</button></div></div>`;
+    ov.querySelector('#lbprev').onclick = () => { if (i > 0) { i--; show(); } };
+    ov.querySelector('#lbnext').onclick = () => { if (i < list.length - 1) { i++; show(); } };
+    ov.querySelector('#lbfix').onclick = () => { close(); cornerEditor(id, list[i], running); };
+    ov.querySelector('#lbclose').onclick = close;
+  };
+  const key = e => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft' && i > 0) { i--; show(); } else if (e.key === 'ArrowRight' && i < list.length - 1) { i++; show(); } };
+  document.addEventListener('keydown', key);
+  ov.addEventListener('pointerdown', e => { if (e.target === ov) close(); });
+  show();
 }
 
 // ── 手動對位：拖四個角 ─────────────────────────────────
