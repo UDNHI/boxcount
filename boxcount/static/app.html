@@ -30,7 +30,9 @@ input[type=text],select{font:inherit;border:1px solid var(--line);border-radius:
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px}
 .thumb{font-size:12px;color:var(--muted);text-align:center}
 .thumb img{width:100%;border-radius:4px;border:1px solid var(--line);display:block;cursor:zoom-in}
-.thumb .nm{display:flex;justify-content:space-between;align-items:center;gap:4px;margin-top:3px}
+.thumb .nm{margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thumb .acts{display:flex;gap:4px;justify-content:center;flex-wrap:wrap}
+button.rm{color:var(--err)} button.primary.danger{background:var(--err);border-color:var(--err);color:#fff}
 .lb{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:9;padding:12px}
 .lbbox{background:#fff;border-radius:12px;padding:14px 16px;max-width:min(1060px,100%);max-height:100%;overflow:auto}
 .lbbox img{display:block;max-width:100%;max-height:70vh;border-radius:6px;margin:8px 0}
@@ -218,7 +220,8 @@ async function pageSave(id) {
     ${hasPhotos ? `<p class="small muted" style="margin:12px 0 0">${s.photos.length} 張照片${Object.keys(s.thumbs).length ? '。點縮圖放大檢查：每格的黃色十字應該落在寶可夢圖示中央，整張偏掉就按「調整位置」' : ''}</p><div class="thumbs">` +
       s.photos.map(n => { const st = s.status[n], bad = st && !st.ok, t = s.thumbs[n];
         return `<div class="thumb ${bad ? 'bad' : ''}">${t ? `<img src="${t.small}" loading="lazy" data-zoom="${esc(n)}">` : '<div class="ph">未辨識</div>'}
-        <div class="nm"><span>${esc(n)}</span>${t ? `<button data-fix="${esc(n)}" ${bad ? 'class="primary"' : ''}>${bad ? '手動對位' : '調整位置'}</button>` : ''}</div>
+        <div class="nm" title="${esc(n)}">${esc(n)}</div>
+        <div class="acts">${t ? `<button data-fix="${esc(n)}" ${bad ? 'class="primary"' : ''}>${bad ? '手動對位' : '調整位置'}</button>` : ''}<button class="rm" data-rm="${esc(n)}" ${running ? 'disabled' : ''}>移除</button></div>
         ${bad ? '<div class="st err">對位失敗，結果可能不準</div>' : st && st.manual ? '<div class="st">已手動對位</div>' : ''}</div>`; }).join('') + `</div>` : ''}
   </div></div>`;
 
@@ -279,8 +282,39 @@ async function pageSave(id) {
   $('#go').onclick = () => start('process');
   if ($('#recal')) $('#recal').onclick = () => { if (confirm('用這片卡帶的照片重新校正，並重新辨識？')) start('recalibrate'); };
   document.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => cornerEditor(id, b.dataset.fix, running));
+  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removePhoto(id, b.dataset.rm));
   document.querySelectorAll('[data-zoom]').forEach(im => im.onclick = () => lightbox(id, s, im.dataset.zoom, running));
   if (job && job.state === 'running') watchJob(() => pageSave(id), j => { $('#job').innerHTML = jobHtml(j); });
+}
+
+// ── 移除照片 ─────────────────────────────────
+function ask(html, okText) {
+  return new Promise(res => {
+    const ov = document.createElement('div');
+    ov.className = 'lb';
+    ov.innerHTML = `<div class="lbbox" style="max-width:440px">${html}<div class="row" style="justify-content:flex-end;margin-top:14px">
+      <button id="askno">取消</button><button id="askok" class="primary danger">${esc(okText)}</button></div></div>`;
+    document.body.appendChild(ov);
+    const done = v => { ov.remove(); document.removeEventListener('keydown', key); res(v); };
+    const key = e => { if (e.key === 'Escape') done(false); };
+    document.addEventListener('keydown', key);
+    ov.querySelector('#askno').onclick = () => done(false);
+    ov.querySelector('#askok').onclick = () => done(true);
+    ov.addEventListener('pointerdown', e => { if (e.target === ov) done(false); });
+    ov.querySelector('#askok').focus();
+  });
+}
+async function removePhoto(id, name) {
+  const ok = await ask(`<h3 style="margin-top:0">移除 ${esc(name)}？</h3>
+    <p class="small">照片會移到<b>垃圾桶</b>（之後還可以從垃圾桶放回來，再拖進來重新辨識）。<br>
+    這張的辨識結果、手動對位、逐格確認過的答案會一起刪掉；其他照片不受影響，報表會馬上更新。</p>
+    <p class="small muted">你原本手機或相簿裡的照片不會被動到。</p>`, '移除');
+  if (!ok) return;
+  try {
+    const r = await post(`/api/saves/${encodeURIComponent(id)}/photos/${encodeURIComponent(name)}/remove`);
+    if (!r.trash) alert('這台電腦不能直接丟垃圾桶，照片已移到這片卡帶資料夾裡的 removed 資料夾。');
+  } catch (e) { alert(e.message); }
+  pageSave(id);
 }
 
 // ── 放大檢查：帶格子框的畫面，可以前後翻、直接調整位置 ───────────────
@@ -298,10 +332,11 @@ function lightbox(id, s, name, running) {
       <img src="${s.thumbs[n].big}">
       <p class="small muted" style="margin:0 0 8px">每格的黃色十字應該落在寶可夢圖示中央。整張偏掉就按「調整位置」，把四個點拖到螢幕四角。</p>
       <div class="row"><button id="lbprev" ${i ? '' : 'disabled'}>← 上一張</button><button id="lbnext" ${i < list.length - 1 ? '' : 'disabled'}>下一張 →</button>
-      <button id="lbfix" ${st.ok === false ? 'class="primary"' : ''}>調整位置</button><button id="lbclose">關閉</button></div></div>`;
+      <button id="lbfix" ${st.ok === false ? 'class="primary"' : ''}>調整位置</button><button id="lbrm" class="rm" ${running ? 'disabled' : ''}>移除這張</button><button id="lbclose">關閉</button></div></div>`;
     ov.querySelector('#lbprev').onclick = () => { if (i > 0) { i--; show(); } };
     ov.querySelector('#lbnext').onclick = () => { if (i < list.length - 1) { i++; show(); } };
     ov.querySelector('#lbfix').onclick = () => { close(); cornerEditor(id, list[i], running); };
+    ov.querySelector('#lbrm').onclick = () => { const n = list[i]; close(); removePhoto(id, n); };
     ov.querySelector('#lbclose').onclick = close;
   };
   const key = e => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft' && i > 0) { i--; show(); } else if (e.key === 'ArrowRight' && i < list.length - 1) { i++; show(); } };

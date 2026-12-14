@@ -346,6 +346,93 @@ class App:
             added.append(name)
         return {"added": added, "skipped": skipped}
 
+    def remove_photo(self, s: Save, name: str) -> dict:
+        """移除一張照片：照片移到垃圾桶（可以放回），這張的辨識結果、快取、手動對位、確認過的答案一起刪掉，
+        其他照片的結果不動、不用重跑，報表直接更新。"""
+        p = self.photo_path(s, name)
+        name = os.path.basename(p)
+        if self.job and self.job.state == "running":
+            raise SetupError("還有工作在跑，請等它結束")
+        # 照片資料夾若是連到別處（例如指到使用者原本的照片），移走就會動到原始照片：不做
+        if os.path.islink(s.photos) or os.path.islink(p) or \
+                not os.path.realpath(p).startswith(os.path.realpath(s.dir) + os.sep):
+            raise SetupError("這片卡帶的照片資料夾連到別的地方，為了不動到你的原始照片，請直接到那個資料夾刪")
+        where = _trash(p, os.path.join(s.dir, "removed"))
+
+        stem = os.path.splitext(name)[0]
+        files = [os.path.join(s.out, "debug", stem + suf)
+                 for suf in ("_corners.jpg", "_grid.jpg", "_grid.png", "_native.png", "_thumb.jpg")]
+        files += [os.path.join(s.out, "jpg", stem + ".jpg"),
+                  os.path.join(s.out, "preview", stem + ".jpg"), os.path.join(s.out, "preview", stem + ".jpg.json")]
+        cdir = os.path.join(s.out, "cells")
+        if os.path.isdir(cdir):
+            cell_re = re.compile(re.escape(stem) + r"_r\d+c\d+\.png$")
+            files += [os.path.join(cdir, f) for f in os.listdir(cdir) if cell_re.match(f)]
+        for f in files:
+            if os.path.isfile(f):
+                os.remove(f)
+
+        def drop_rows(path):
+            if not os.path.exists(path):
+                return None
+            with open(path, newline="", encoding="utf-8") as f:
+                rd = csv.DictReader(f)
+                fields, rows = rd.fieldnames, list(rd)
+            keep = [r for r in rows if r.get("photo") != name]
+            if len(keep) != len(rows):
+                with open(path, "w", newline="", encoding="utf-8") as f:
+                    w = csv.DictWriter(f, fieldnames=fields)
+                    w.writeheader()
+                    w.writerows(keep)
+            return keep
+
+        drop_rows(s.labels)
+        cur = self.manual_corners(s)
+        if cur.pop(name, None) is not None:
+            if cur:
+                with open(s.corners, "w", encoding="utf-8") as f:
+                    json.dump(cur, f, ensure_ascii=False, indent=1)
+            else:
+                os.remove(s.corners)
+        pj = os.path.join(s.out, "photos.json")
+        if os.path.exists(pj):
+            with open(pj, encoding="utf-8") as f:
+                st = json.load(f)
+            if st.pop(name, None) is not None:
+                with open(pj, "w", encoding="utf-8") as f:
+                    json.dump(st, f, ensure_ascii=False, indent=1)
+        left = drop_rows(os.path.join(s.out, "cells.csv"))
+        if left:
+            from .summarize import summarize
+            with contextlib.redirect_stdout(io.StringIO()):
+                summarize(s)
+        elif left is not None:
+            # 最後一張也移掉了：清掉整份結果，卡帶回到「還沒有照片」
+            for f in os.listdir(s.out):
+                if f.endswith((".csv", ".json", ".html")):
+                    os.remove(os.path.join(s.out, f))
+        return {"removed": name, "trash": where == "trash"}
+
+
+def _trash(path: str, fallback_dir: str) -> str:
+    """移到系統的垃圾桶（使用者可以從垃圾桶放回）。不行的話（非 Mac、或系統不給）移到 fallback_dir。"""
+    if sys.platform == "darwin":
+        try:
+            from Foundation import NSFileManager, NSURL
+            ok, _, _ = NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(
+                NSURL.fileURLWithPath_(path), None, None)
+            if ok:
+                return "trash"
+        except Exception:   # noqa: BLE001  沒有 pyobjc（從原始碼裝、沒裝 app 套件）
+            pass
+    os.makedirs(fallback_dir, exist_ok=True)
+    base, ext = os.path.splitext(os.path.basename(path))
+    dst, i = os.path.join(fallback_dir, base + ext), 1
+    while os.path.exists(dst):
+        dst, i = os.path.join(fallback_dir, f"{base} ({i}){ext}"), i + 1
+    shutil.move(path, dst)
+    return "folder"
+
 
 # ── HTTP ─────────────────────────────────────────────────────────────
 
@@ -456,6 +543,11 @@ def make_handler(app: App):
                     return self._file(app.preview(s, p[3]), "image/jpeg")
                 if p[2] == "report":
                     rp = os.path.join(s.out, "report.html")
+                    from .summarize import REPORT_TEMPLATE, summarize
+                    if os.path.isfile(rp) and os.path.exists(os.path.join(s.out, "cells.csv")) and \
+                            os.path.getmtime(rp) < os.path.getmtime(REPORT_TEMPLATE):
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            summarize(s)       # 舊版產生的報表：換成新版頁面（不用重新辨識）
                     if not os.path.isfile(rp):
                         return self._send(404, b"not found", "text/plain")
                     with open(rp, encoding="utf-8") as f:
@@ -535,6 +627,8 @@ def make_handler(app: App):
                 s = app.save(p[2])
                 job = app.process(s, recalibrate=p[3] == "recalibrate")
                 return self._json(job.to_dict())
+            if p[0] == "api" and len(p) == 6 and p[1] == "saves" and p[3] == "photos" and p[5] == "remove":
+                return self._json(app.remove_photo(app.save(p[2]), p[4]))
             if p[0] == "api" and len(p) == 5 and p[1] == "saves" and p[3] == "corners":
                 req = json.loads(body or b"{}")
                 job = app.set_corners(app.save(p[2]), p[4], req.get("corners"))

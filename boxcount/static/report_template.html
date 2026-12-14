@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root{--line:#e5e7eb;--muted:#6b7280;--acc:#2563eb;--bg:#f7f7f8;--warn:#f59e0b}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"PingFang TC","Noto Sans TC",sans-serif;color:#111;background:var(--bg)}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 20px 60px}
+h1{font-size:22px;margin:0 0 14px}
+h2{font-size:16px;margin:26px 0 10px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.kpi div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:13px;color:var(--muted)}
+.kpi b{display:block;font-size:24px;color:#111}
+.prog{margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:10px 24px}
+.lab{display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px}
+.bar{height:10px;background:#e5e7eb;border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.tools{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px 0;margin-top:18px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-bottom:1px solid var(--line)}
+.pill{font:inherit;font-size:14px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 14px;cursor:pointer;color:#111}
+.pill.on{background:#111;color:#fff;border-color:#111}
+.pill small{opacity:.65;margin-left:3px}
+input[type=search]{font:inherit;font-size:14px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;width:260px;margin-left:auto}
+select{font:inherit;font-size:14px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.sub{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}
+.muted{color:var(--muted)}.small{font-size:13px}
+.dex{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+.t{background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 4px 8px;text-align:center;font-size:13px;position:relative}
+.t.has{cursor:pointer}.t.has:hover{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.t img{width:64px;height:64px;image-rendering:pixelated;display:block;margin:0 auto}
+.t.miss{background:transparent;border-style:dashed}.t.miss img{opacity:.28;filter:grayscale(1)}.t.miss .nm{color:var(--muted)}
+.t .no{font-size:11px;color:var(--muted);margin-top:1px}
+.t .n{position:absolute;top:4px;right:6px;font-size:12px;font-weight:700;color:var(--acc)}
+.empty{padding:30px;text-align:center;color:var(--muted)}
+.boxes{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}
+.box{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.box h3{font-size:14px;margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
+.cells{display:grid;gap:2px;justify-content:start}
+.c{width:64px;height:64px;background:#f3f4f6;border-radius:5px;display:grid;place-items:center}
+.c img{width:64px;height:64px;image-rendering:pixelated}
+.c.uns{box-shadow:inset 0 0 0 2px var(--warn)}
+.cells.q .c{opacity:.15}.cells.q .c.hit{opacity:1}
+.c.hit{background:#dbeafe;box-shadow:inset 0 0 0 2px var(--acc)}
+.gen{display:grid;gap:12px;max-width:720px}
+.gen .lab b{font-weight:600}
+table{border-collapse:collapse;background:#fff;font-size:13px}
+td,th{border:1px solid var(--line);padding:3px 10px;text-align:left}th{background:#f3f4f6;font-weight:600}
+td img{width:32px;height:32px;image-rendering:pixelated;display:block}
+.note{color:var(--muted);font-size:13px;line-height:1.7;margin-top:30px;border-top:1px solid var(--line);padding-top:12px}
+#pop{position:fixed;inset:0;background:#0006;display:none;place-items:center;z-index:20}
+#pop.on{display:grid}
+#pop .in{background:#fff;border-radius:12px;padding:18px 20px;width:min(460px,92vw);max-height:80vh;overflow:auto}
+#pop .hd{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+#pop .hd img{width:64px;height:64px;image-rendering:pixelated}
+#pop ul{list-style:none;padding:0;margin:0}
+#pop li{padding:7px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;cursor:pointer;display:flex;gap:8px;align-items:center}
+#pop li:hover{border-color:var(--acc)}
+#pop li img{width:32px;height:32px;image-rendering:pixelated}
+@media (max-width:700px){.prog{grid-template-columns:1fr}input[type=search]{width:100%;margin-left:0}.boxes{grid-template-columns:1fr}}
+</style></head>
+<body>
+<div class="wrap">
+<h1 id="title"></h1>
+<div class="kpi" id="kpi"></div>
+<div class="prog" id="prog"></div>
+<div class="tools">
+  <button class="pill" data-tab="dex">圖鑑</button>
+  <button class="pill" data-tab="boxes">箱子</button>
+  <button class="pill" data-tab="stats">統計</button>
+  <input type="search" id="q" placeholder="搜尋名字或編號，例如：皮卡丘、25">
+</div>
+<div id="view"></div>
+<div class="note" id="note"></div>
+</div>
+<div id="pop"><div class="in"></div></div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const pad = n => String(n).padStart(3, '0');
+const pct = (a, b) => b ? Math.round(100 * a / b) : 0;
+
+// ── 從每箱每格算出所有數字（唯一的資料來源）──
+const count = {}, where = {}, formCount = {};
+let eggs = 0, filled = 0;
+D.boxes.forEach((b, bi) => b.cells.forEach((c, i) => {
+  if (!c || !c[0]) return;
+  filled++;
+  const k = c[0], [no, , , egg] = D.keys[k];
+  formCount[k] = (formCount[k] || 0) + 1;
+  if (egg) { eggs++; return; }
+  count[no] = (count[no] || 0) + 1;
+  (where[no] = where[no] || []).push([bi, i, k]);
+}));
+const regNo = {};
+D.regional.forEach(([d, no]) => { regNo[no] = d; });
+const natList = Array.from({length: D.natMax}, (_, i) => i + 1);
+const regList = D.regional.map(([, no]) => no);
+const haveIn = list => list.filter(no => count[no]).length;
+const icon = k => D.icons[k] || '';
+const zh = no => D.names[no][0];
+const dexLabel = no => `#${pad(no)}` + (regNo[no] !== undefined ? ` · ${D.region} ${pad(regNo[no])}` : '');
+const formLabel = k => { const [, form, fem, egg] = D.keys[k]; return egg ? '蛋' : [form, fem ? '♀' : ''].filter(Boolean).join(' '); };
+const cellName = k => { const [no, , , egg] = D.keys[k]; return egg ? '蛋' : zh(no) + (formLabel(k) ? `（${formLabel(k)}）` : ''); };
+const pos = (bi, i) => { const C = D.boxes[bi].cols; return `第 ${Math.floor(i / C) + 1} 列第 ${i % C + 1} 格`; };
+const boxName = bi => `第 ${bi + 1} 張（${D.boxes[bi].photo}）`;
+
+function matches(no, q) {
+  if (!q) return true;
+  if (/^#?\d+$/.test(q)) { const n = +q.replace('#', ''); return no === n || regNo[no] === n; }
+  const [a, b, c] = D.names[no];
+  return a.includes(q) || b.includes(q) || c.toLowerCase().includes(q.toLowerCase());
+}
+
+// ── 標頭 ──
+document.title = D.title;
+$('#title').textContent = D.title;
+const st = D.stats;
+$('#kpi').innerHTML = [
+  [filled - eggs, '隻寶可夢'], [Object.keys(count).length, '種'], [eggs, '顆蛋'],
+  [D.boxes.length, '箱（照片）'], [`${st.confirmed}/${st.cells}`, '格已人工確認'],
+].map(([v, l]) => `<div><b>${v}</b>${l}</div>`).join('');
+const progRow = (label, have, total) => `<div><div class="lab"><span>${label}</span><span><b>${have}</b> / ${total}（${pct(have, total)}%）</span></div><div class="bar"><i style="width:${pct(have, total)}%"></i></div></div>`;
+$('#prog').innerHTML = progRow(`${esc(D.region)}圖鑑`, haveIn(regList), regList.length) + progRow('全國圖鑑', haveIn(natList), natList.length);
+$('#note').innerHTML = `這裡算的是「箱子裡實際有的寶可夢」，不含手持隊伍，也不是遊戲內圖鑑的「見過／捕獲」數字。
+拍照辨識看不出異色、性別（外觀不同的少數除外）、性格與個體值。${st.unsure ? `<b>還有 ${st.unsure} 格程式沒把握、你也還沒確認</b>（箱子分頁裡的橘框），請到「逐格確認」看一下。` : ''}<br>
+同樣的資料也存成 CSV 在這片卡帶的 out/ 資料夾，可以用 Excel 或 Numbers 打開。`;
+
+// ── 狀態與切換 ──
+const S = {tab: 'dex', scope: 'regional', filter: 'all', q: '', focus: null};
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; S.focus = null; render(); });
+$('#q').oninput = e => { S.q = e.target.value.trim(); S.focus = null; render(); };
+
+function render() {
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+  $('#q').style.visibility = S.tab === 'stats' ? 'hidden' : '';
+  ({dex: renderDex, boxes: renderBoxes, stats: renderStats})[S.tab]();
+}
+
+function tile(no) {
+  const n = count[no] || 0;
+  return `<div class="t ${n ? 'has' : 'miss'}" ${n ? `data-no="${no}"` : ''} title="${esc(D.names[no].join(' / '))}">
+    ${n ? `<span class="n">×${n}</span>` : ''}<img src="${icon(D.base[no])}" alt="">
+    <div class="nm">${esc(zh(no))}</div><div class="no">${dexLabel(no)}</div></div>`;
+}
+function bindTiles() { document.querySelectorAll('.t.has').forEach(t => t.onclick = () => showWhere(+t.dataset.no)); }
+
+function renderDex() {
+  const list = S.scope === 'regional' ? regList : natList;
+  const f = {all: () => true, have: no => count[no], miss: no => !count[no], dup: no => count[no] >= 2};
+  const n = k => list.filter(f[k]).length;
+  const shown = list.filter(f[S.filter]).filter(no => matches(no, S.q));
+  $('#view').innerHTML = `<div class="sub">
+      <select id="scope"><option value="regional">${esc(D.region)}圖鑑（${regList.length}）</option><option value="national">全國圖鑑（${D.natMax}）</option></select>
+      ${[['all', '全部'], ['have', '已有'], ['miss', '缺少'], ['dup', '有重複']].map(([k, l]) =>
+        `<button class="pill ${S.filter === k ? 'on' : ''}" data-f="${k}">${l}<small>${n(k)}</small></button>`).join('')}
+      <span class="small muted">點有的那格，看牠在哪一箱</span></div>
+    ${shown.length ? `<div class="dex">${shown.map(tile).join('')}</div>` : '<div class="empty">沒有符合的寶可夢</div>'}`;
+  $('#scope').value = S.scope;
+  $('#scope').onchange = e => { S.scope = e.target.value; render(); };
+  document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.filter = b.dataset.f; render(); });
+  bindTiles();
+}
+
+function renderBoxes() {
+  let hits = 0;
+  const html = D.boxes.map((b, bi) => {
+    let n = 0;
+    const cells = b.cells.map((c, i) => {
+      if (!c || !c[0]) return `<div class="c ${c && c[1] ? 'uns' : ''}" title="空格"></div>`;
+      n++;
+      const k = c[0], [no, , , egg] = D.keys[k];
+      const hit = (S.q && !egg && matches(no, S.q)) || (S.focus && S.focus[0] === bi && S.focus[1] === i);
+      if (hit) hits++;
+      return `<div class="c ${c[1] ? 'uns' : ''} ${hit ? 'hit' : ''}" title="${esc(cellName(k))}${egg ? '' : ' ' + dexLabel(no)}"><img src="${icon(k)}" alt=""></div>`;
+    }).join('');
+    return `<div class="box" id="box${bi}"><h3><span>${esc(boxName(bi))}</span><span class="muted">${n} 隻</span></h3>
+      <div class="cells ${S.q ? 'q' : ''}" style="grid-template-columns:repeat(${b.cols},64px)">${cells}</div></div>`;
+  }).join('');
+  $('#view').innerHTML = `<div class="sub small muted">${S.q ? `找到 ${hits} 格` : '依照片順序。滑鼠停在圖示上會顯示名字；橘框是程式沒把握、還沒確認的格子。'}</div><div class="boxes">${html}</div>`;
+  if (S.focus) document.getElementById('box' + S.focus[0]).scrollIntoView({block: 'center'});
+}
+
+function renderStats() {
+  const gens = [[1, 151], [152, 251], [252, 386], [387, 493], [494, 649]].filter(([a]) => a <= D.natMax);
+  const genRows = gens.map(([a, z], gi) => {
+    z = Math.min(z, D.natMax);
+    const nos = natList.slice(a - 1, z), have = haveIn(nos), tot = nos.reduce((s, no) => s + (count[no] || 0), 0);
+    return `<div><div class="lab"><span><b>第 ${gi + 1} 世代</b> <span class="muted">#${pad(a)}–${pad(z)}・共 ${tot} 隻</span></span><span><b>${have}</b> / ${nos.length}（${pct(have, nos.length)}%）</span></div><div class="bar"><i style="width:${pct(have, nos.length)}%"></i></div></div>`;
+  }).join('');
+  const top = Object.keys(count).map(Number).filter(no => count[no] >= 2).sort((a, b) => count[b] - count[a] || a - b);
+  const forms = Object.keys(formCount).filter(k => formLabel(k)).sort((a, b) => (D.keys[a][0] || 9999) - (D.keys[b][0] || 9999) || a.localeCompare(b));
+  $('#view').innerHTML = `<h2>各世代收集進度</h2><div class="gen">${genRows}</div>
+    <h2>重複最多的（${top.length} 種有 2 隻以上）</h2>
+    ${top.length ? `<div class="dex">${top.slice(0, 40).map(tile).join('')}</div>` : '<p class="muted small">沒有重複的寶可夢。</p>'}
+    ${forms.length ? `<h2>型態／母／蛋 明細</h2><table><tr><th></th><th>名字</th><th>型態</th><th>數量</th></tr>${forms.map(k =>
+      `<tr><td><img src="${icon(k)}" alt=""></td><td>${esc(D.keys[k][3] ? '蛋' : zh(D.keys[k][0]))}</td><td>${esc(formLabel(k))}</td><td>${formCount[k]}</td></tr>`).join('')}</table>` : ''}`;
+  bindTiles();
+}
+
+function showWhere(no) {
+  const list = where[no] || [];
+  const pop = $('#pop');
+  pop.querySelector('.in').innerHTML = `<div class="hd"><img src="${icon(D.base[no])}" alt=""><div><b>${esc(zh(no))}</b> ×${list.length}
+      <div class="small muted">${esc(D.names[no][1])} / ${esc(D.names[no][2])}・${dexLabel(no)}</div></div></div>
+    <ul>${list.map(([bi, i, k], j) => `<li data-j="${j}"><img src="${icon(k)}" alt=""><span>${esc(boxName(bi))}・${pos(bi, i)}${formLabel(k) ? `・${esc(formLabel(k))}` : ''}</span></li>`).join('')}</ul>
+    <p class="small muted" style="margin:8px 0 0">點一筆會跳到那一箱。</p>`;
+  pop.querySelectorAll('li').forEach(li => li.onclick = () => {
+    const [bi, i] = list[+li.dataset.j];
+    pop.classList.remove('on');
+    S.tab = 'boxes'; S.focus = [bi, i]; S.q = ''; $('#q').value = '';
+    render();
+  });
+  pop.classList.add('on');
+}
+$('#pop').addEventListener('pointerdown', e => { if (e.target.id === 'pop') e.target.classList.remove('on'); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#pop').classList.remove('on'); });
+
+render();
+</script>
+</body></html>
