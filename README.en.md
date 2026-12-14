@@ -30,6 +30,7 @@ The app is available in English, Traditional Chinese and Japanese. It follows yo
    Go to System Settings → Privacy & Security, scroll down to Security, and click "Open Anyway" next to boxcount.
    You only need to do this once.
 4. Everything happens in the app window; close the window to quit. boxcount never goes online.
+   Help → boxcount Help in the menu bar has the full instructions; while scanning, the Dock icon shows the progress.
 
 There's no ready-made app for Windows or Intel Macs yet. If you're comfortable with Python, you can run it from source by following the [developer notes](DEVELOPMENT.en.md).
 

@@ -89,12 +89,21 @@ class App:
         self.native = False      # App 視窗（launcher）裡執行：可以從本機路徑複製檔案
         lang = self.ws.config.get("ui", {}).get("lang")
         i18n.set_lang(lang if lang in i18n.LANGS else i18n.detect())
+        self.on_change = None    # App 視窗：卡帶、語言改變時重建選單列（launcher 設定）
+
+    def changed(self) -> None:
+        if self.on_change:
+            try:
+                self.on_change()
+            except Exception as e:   # noqa: BLE001  選單出錯不影響操作
+                print(f"menu: {e}")
 
     def set_language(self, lang: str) -> None:
         if lang not in i18n.LANGS:
             raise SetupError(t("app.bad_lang"))
         self.ws.set_config("ui", "lang", lang)
         i18n.set_lang(lang)
+        self.changed()
 
     # ── 狀態 ──
     def setup_state(self) -> dict:
@@ -445,6 +454,7 @@ class App:
             for f in os.listdir(s.out):
                 if f.endswith((".csv", ".json", ".html")):
                     os.remove(os.path.join(s.out, f))
+        self.changed()       # 全部移掉時報表沒了：選單的「看報表」要灰掉
         return {"removed": name, "trash": where == "trash"}
 
 
@@ -558,7 +568,7 @@ def make_handler(app: App):
                     "job": app.job.to_dict() if app.job else None, "native": app.native})
             if p == ["api", "i18n"]:
                 return self._json({"lang": i18n.get_lang(), "langs": i18n.LANGS,
-                                   "t": i18n.strings(("ui.", "home.", "setup.", "job.", "save.", "rm.", "lb.", "ed."))})
+                                   "t": i18n.strings(("ui.", "home.", "setup.", "job.", "save.", "rm.", "lb.", "ed.", "help."))})
             if p == ["api", "job"]:
                 return self._json(app.job.to_dict() if app.job else None)
             if p[0] == "api" and len(p) == 5 and p[1] == "saves" and p[3] == "photo":
@@ -665,6 +675,7 @@ def make_handler(app: App):
                 if os.path.exists(d):
                     raise SetupError(t("app.save_exists", name=name))
                 Save.create(d, req["game"], name)
+                app.changed()
                 return self._json({"id": name})
             if p[0] == "api" and len(p) == 4 and p[1] == "saves" and p[3] in ("process", "recalibrate"):
                 s = app.save(p[2])

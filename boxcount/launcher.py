@@ -69,6 +69,36 @@ class NativeApi:
         return list(r) if r else []
 
 
+def _watch_jobs(app, window, bar) -> None:
+    """辨識進度顯示在視窗標題與 Dock 圖示（Mac）；跑完清掉、Dock 圖示跳一下、選單的「看報表」打開。"""
+    mac = bar is not None
+    if mac:
+        from .macmenu import notify_done, set_badge
+    last, was_running = None, False
+    while True:
+        j = app.job
+        running = bool(j and j.state == "running")
+        if running:
+            if j.phase == "calibrate":
+                cur = ("…", t("app.title_calibrating"))
+            else:
+                cur = (f"{j.done}/{j.total}", t("app.title_progress", done=j.done, total=j.total))
+            if cur != last:
+                if mac:
+                    set_badge(cur[0])
+                window.set_title(f"boxcount — {cur[1]}")
+                last = cur
+        elif was_running:
+            if mac:
+                set_badge("")
+                notify_done()
+                bar.rebuild()
+            window.set_title("boxcount")
+            last = None
+        was_running = running
+        time.sleep(0.5)
+
+
 def _browser_fallback(url: str, httpd) -> None:
     """沒有 pywebview（從原始碼執行又沒裝）：改用瀏覽器，Ctrl+C 結束。"""
     print(f"沒有 pywebview，改用瀏覽器：{url}")
@@ -118,9 +148,24 @@ def main() -> None:
     window.events.closing += on_closing
     window.events.loaded += lambda: print(f"視窗載入：{window.get_current_url()}")
 
+    bar = None
+    if sys.platform == "darwin" and app is not None:
+        try:
+            from .macmenu import MenuBar
+            bar = MenuBar(app, window, url)
+            app.on_change = bar.rebuild
+        except Exception:   # noqa: BLE001  沒有選單列也能用
+            traceback.print_exc()
+
+    def on_start():
+        if bar is not None:
+            bar.rebuild()          # 換掉 pywebview 預設的選單列
+        if app is not None:
+            threading.Thread(target=_watch_jobs, args=(app, window, bar), daemon=True).start()
+
     try:
         # 結束確認的文字：用啟動時的介面語言（pywebview 只在啟動時讀一次）
-        webview.start(localization={"global.quitConfirmation": t("app.quit_confirm"),
+        webview.start(on_start, localization={"global.quitConfirmation": t("app.quit_confirm"),
                                     "global.quit": t("app.quit"), "global.cancel": t("ui.cancel")})
     finally:
         if httpd is not None:
