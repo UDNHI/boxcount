@@ -31,7 +31,17 @@ from .run import PHOTO_EXT, list_photos, load_photo_status
 from .workspace import Save, SetupError, Workspace, list_games, load_profile
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-DEFAULT_WS = os.path.join(os.path.expanduser("~"), "boxcount")
+
+
+def default_workspace() -> str:
+    """預設工作區：文件/boxcount。
+    早期版本用 ~/boxcount：那裡已經有資料、文件裡還沒有 boxcount 時，繼續用舊的（不會讓資料「不見」）。"""
+    home = os.path.expanduser("~")
+    new, old = os.path.join(home, "Documents", "boxcount"), os.path.join(home, "boxcount")
+    if not os.path.exists(new) and os.path.isfile(os.path.join(old, "boxcount.toml")):
+        return old
+    return new
+
 ICON_UPLOAD = os.path.join("icons", ".upload")
 ICON_DEST = os.path.join("icons", "gen5")
 PREVIEW_W = 1600
@@ -767,7 +777,7 @@ def serve(ws: Workspace, port: int = 8765, open_browser: bool = True):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="boxcount app", description="開啟瀏覽器介面")
-    ap.add_argument("--workspace", help=f"工作區資料夾（預設：目前資料夾往上找 boxcount.toml，找不到用 {DEFAULT_WS}）")
+    ap.add_argument("--workspace", help=f"工作區資料夾（預設：目前資料夾往上找 boxcount.toml，找不到用 {default_workspace()}）")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-open", action="store_true", help="不自動開瀏覽器")
     a = ap.parse_args(argv)
@@ -776,6 +786,6 @@ def main(argv=None):
     else:
         ws = Workspace.find()
         if not ws.config:
-            ws = Workspace.at(DEFAULT_WS)
+            ws = Workspace.at(default_workspace())
     ensure_workspace(ws)
     serve(ws, a.port, not a.no_open)

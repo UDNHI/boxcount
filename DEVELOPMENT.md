@@ -16,8 +16,8 @@ python3 -m venv .venv
 
 ## 工作區
 
-資料存在工作區資料夾：App 一律用 `~/boxcount`（可用環境變數 `BOXCOUNT_WORKSPACE` 改）；
-指令列在有 `boxcount.toml` 的資料夾（或它的子資料夾）執行就用那裡，否則用 `~/boxcount`，也可以用 `boxcount --workspace <資料夾>` 指定。
+資料存在工作區資料夾：App 一律用 `~/Documents/boxcount`（可用環境變數 `BOXCOUNT_WORKSPACE` 改；舊版建的 `~/boxcount` 已有資料、`~/Documents/boxcount` 還不存在時沿用舊的）；
+指令列在有 `boxcount.toml` 的資料夾（或它的子資料夾）執行就用那裡，否則用上面的預設資料夾，也可以用 `boxcount --workspace <資料夾>` 指定。
 
 ```
 boxcount.toml            工作區設定（圖示路徑、語言）

@@ -16,8 +16,8 @@ python3 -m venv .venv
 
 ## Workspace
 
-Data is stored in a workspace folder. The app always uses `~/boxcount` (change it with the `BOXCOUNT_WORKSPACE` environment variable).
-On the command line, boxcount uses the folder containing `boxcount.toml` (or a parent of the current folder that has one), otherwise `~/boxcount`; you can also pass `boxcount --workspace <folder>`.
+Data is stored in a workspace folder. The app always uses `~/Documents/boxcount` (change it with the `BOXCOUNT_WORKSPACE` environment variable; a `~/boxcount` made by an older version keeps being used while it has data and `~/Documents/boxcount` doesn't exist).
+On the command line, boxcount uses the folder containing `boxcount.toml` (or a parent of the current folder that has one), otherwise that default folder; you can also pass `boxcount --workspace <folder>`.
 
 ```
 boxcount.toml            workspace settings (icon path, language)

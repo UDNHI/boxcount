@@ -3,7 +3,7 @@
 開本機服務，介面直接顯示在 App 自己的視窗裡（pywebview：Mac 用系統的 WebKit、Windows 用 Edge WebView2），
 不另外開瀏覽器。關掉視窗就結束。選照片、選圖示資料夾用系統的開檔視窗，伺服器直接從原處複製。
 
-工作區：環境變數 BOXCOUNT_WORKSPACE，沒有就用 ~/boxcount。
+工作區：環境變數 BOXCOUNT_WORKSPACE，沒有就用 文件/boxcount（舊版的 ~/boxcount 已有資料時沿用）。
 App 沒有終端機視窗，訊息寫到工作區的 boxcount.log（使用者回報問題時可以附上）。
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ import traceback
 import webbrowser
 
 from . import __version__
-from .app import DEFAULT_WS, ensure_workspace, find_running, make_server
+from .app import default_workspace, ensure_workspace, find_running, make_server
 from .run import PHOTO_EXT
 from .workspace import Workspace
 from .i18n import t
@@ -27,7 +27,7 @@ LOG_MAX = 2 * 1024 * 1024
 
 
 def _workspace() -> Workspace:
-    return Workspace.at(os.environ.get("BOXCOUNT_WORKSPACE") or DEFAULT_WS)
+    return Workspace.at(os.environ.get("BOXCOUNT_WORKSPACE") or default_workspace())
 
 
 def _redirect_output(ws: Workspace) -> None:

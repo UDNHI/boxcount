@@ -338,7 +338,7 @@
   "help.limits_h": "What it can't tell",
   "help.limits": "Shininess, gender (for species where both look the same), nature and IVs can't be seen in box icons. It counts what is actually in your boxes, not your party or the in-game Pokédex \"seen/caught\" numbers.",
   "help.files_h": "Where your data is kept",
-  "help.files": "In the boxcount folder in your home folder. If something goes wrong, boxcount.log there has the program's messages.",
+  "help.files": "In the boxcount folder in your Documents folder. If something goes wrong, boxcount.log there has the program's messages.",
   "help.keys_h": "Menu shortcuts",
   "help.keys": "<kbd>⌘N</kbd> new cartridge, <kbd>⌘O</kbd> add photos, <kbd>⌘1</kbd>–<kbd>⌘9</kbd> open a cartridge, <kbd>⇧⌘H</kbd> all cartridges, <kbd>⇧⌘O</kbd> open folder, <kbd>⌘?</kbd> help. While scanning, the Dock icon shows the progress."
 }

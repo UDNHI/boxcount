@@ -82,7 +82,7 @@ Caught more Pokémon later? Just add new photos and scan again.
 
 ## Where your data is kept
 
-In the `boxcount` folder in your home folder ("Open folder" at the top right of the window). The report data is also saved as CSV files in each cartridge's `out` folder, for Excel or Numbers.
+In the `boxcount` folder in your Documents folder (File → Open Folder in the menu bar). If iCloud Drive's Desktop & Documents syncing is on, this folder (photos included) syncs to iCloud too. The report data is also saved as CSV files in each cartridge's `out` folder, for Excel or Numbers.
 
 If something goes wrong, `boxcount.log` there has the program's messages; attaching it to a bug report helps a lot.
 

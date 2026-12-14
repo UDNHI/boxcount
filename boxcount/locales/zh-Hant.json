@@ -325,7 +325,7 @@
   "help.limits_h": "看不出來的東西",
   "help.limits": "異色、性別（公母長得一樣的種類）、性格、個體值從箱子圖示看不出來。算的是箱子裡實際有的寶可夢，不含手持，也不是遊戲內圖鑑的「見過／捕獲」數字。",
   "help.files_h": "資料存在哪裡",
-  "help.files": "家目錄的 boxcount 資料夾。遇到問題時，那裡的 boxcount.log 記錄了程式的訊息。",
+  "help.files": "「文件」裡的 boxcount 資料夾。遇到問題時，那裡的 boxcount.log 記錄了程式的訊息。",
   "help.keys_h": "選單快捷鍵",
   "help.keys": "<kbd>⌘N</kbd> 新增卡帶、<kbd>⌘O</kbd> 加入照片、<kbd>⌘1</kbd>～<kbd>⌘9</kbd> 打開第幾片卡帶、<kbd>⇧⌘H</kbd> 所有卡帶、<kbd>⇧⌘O</kbd> 打開資料夾、<kbd>⌘?</kbd> 使用說明。辨識時 Dock 圖示會顯示進度。"
 }
