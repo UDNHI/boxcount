@@ -106,7 +106,7 @@ const dexLabel = no => `#${pad(no)}` + (regNo[no] !== undefined ? ` · ${esc(D.r
 const formLabel = k => { const [, form, fem, egg] = D.keys[k]; return egg ? T('rep.egg') : [form, fem ? '♀' : ''].filter(Boolean).join(' '); };
 const cellName = k => { const [no, , , egg] = D.keys[k]; return egg ? T('rep.egg') : nm(no) + (formLabel(k) ? ` (${formLabel(k)})` : ''); };
 const pos = (bi, i) => { const C = D.boxes[bi].cols; return T('rep.pos', {r: Math.floor(i / C) + 1, c: i % C + 1}); };
-const boxName = bi => T('rep.box_name', {i: bi + 1, photo: D.boxes[bi].photo});
+const boxName = bi => D.boxes[bi].name ? T('rep.box_named', {name: D.boxes[bi].name, i: bi + 1}) : T('rep.box_name', {i: bi + 1, photo: D.boxes[bi].photo});
 
 function matches(no, q) {
   if (!q) return true;

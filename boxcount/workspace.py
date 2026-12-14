@@ -160,6 +160,33 @@ class Save:
     labels = property(lambda s: os.path.join(s.dir, "labels.csv"))
     overrides = property(lambda s: os.path.join(s.dir, "overrides.csv"))
     corners = property(lambda s: os.path.join(s.dir, "corners.json"))   # 手動指定的螢幕四角
+    boxes = property(lambda s: os.path.join(s.dir, "boxes.json"))       # 照片 → 遊戲裡的箱子名稱
+
+    def box_names(self) -> dict[str, str]:
+        """使用者取的箱子名稱（照片檔名 → 名稱）。照片檔本身不改名：可能連到使用者原本的照片。"""
+        try:
+            with open(self.boxes, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(d, dict):
+            return {}
+        return {k: v for k, v in d.items() if isinstance(k, str) and isinstance(v, str) and v}
+
+    def set_box_name(self, photo: str, name: str) -> None:
+        names = self.box_names()
+        if name:
+            names[photo] = name
+        elif names.pop(photo, None) is None:
+            return
+        if not names:
+            if os.path.exists(self.boxes):
+                os.remove(self.boxes)
+            return
+        tmp = self.boxes + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(dict(sorted(names.items())), f, ensure_ascii=False, indent=1)
+        os.replace(tmp, self.boxes)
 
     @property
     def game_name(self) -> str:

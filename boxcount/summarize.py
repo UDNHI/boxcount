@@ -12,7 +12,7 @@
 row/col 從 0 開始（確認報表滑鼠移到格子上會顯示 r?c?）。
 
 輸出（存檔資料夾的 out/）：
-    final_cells.csv     每格最終結果
+    final_cells.csv     每格最終結果（box_name：使用者取的箱子名稱）
     species_counts.csv  每種（含型態）數量
     dex_<地區圖鑑>.csv  該遊戲地區圖鑑有／缺（例如 dex_updated-unova.csv）
     dex_national.csv    全國圖鑑有／缺
@@ -69,7 +69,7 @@ def icon_uri(ref, scale=1) -> str:
 REPORT_TEMPLATE = os.path.join(os.path.dirname(__file__), "static", "report_template.html")
 
 
-def render_report(title, region, nat_max, regional, final, by_key, base_ref, species, stats) -> str:
+def render_report(title, region, nat_max, regional, final, by_key, base_ref, species, stats, box_names=None) -> str:
     """互動報表：資料（每箱每格、名字、圖示）以 JSON 嵌在頁面裡，搜尋／篩選／統計都在頁面上算。
     單一檔案、不連網，直接用瀏覽器打開也能看。"""
     icons, keys = {}, {}
@@ -93,7 +93,7 @@ def render_report(title, region, nat_max, regional, final, by_key, base_ref, spe
         for r in rows:
             k = "" if r["result"] == "empty" else use(by_key[r["result"]])
             cells[int(r["row"]) * C + int(r["col"])] = [k, r["unsure"]]
-        boxes.append({"photo": ph, "rows": R, "cols": C, "cells": cells})
+        boxes.append({"photo": ph, "name": (box_names or {}).get(ph, ""), "rows": R, "cols": C, "cells": cells})
     lang = get_lang()
     # 名字：[目前語言, 其他兩種]（搜尋三種都比對）
     order = [name_field(lang)] + [f for f in ("name_zh", "name_ja", "name_en") if f != name_field(lang)]
@@ -144,10 +144,11 @@ def summarize(save: Save):
     for k, v in bad_over:
         print(t("sum.bad_key", k=k, v=v))
 
+    box_names = save.box_names()
     with open(os.path.join(out_dir, "final_cells.csv"), "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(final[0]))
+        w = csv.DictWriter(f, fieldnames=[*final[0], "box_name"])
         w.writeheader()
-        w.writerows(final)
+        w.writerows({**r, "box_name": box_names.get(r["photo"], "")} for r in final)
 
     # 數量
     occupied = [r for r in final if r["result"] != "empty"]
@@ -204,7 +205,7 @@ def summarize(save: Save):
         f.write(render_report(
             title=t("rep.title", save=save.name, game=save.game_name), region=region, nat_max=nat_max, regional=regional,
             final=final, by_key=by_key, base_ref=base_ref, species=species,
-            stats={"cells": len(final), "confirmed": n_confirmed, "unsure": n_unsure}))
+            stats={"cells": len(final), "confirmed": n_confirmed, "unsure": n_unsure}, box_names=box_names))
     stats = {"photos": len(photos), "cells": len(final), "pokemon": len(occupied) - eggs, "eggs": eggs,
              "species": len(sp_count), "region": region, "regional_have": have_reg,
              "regional_total": len(regional), "national_have": have_nat, "national_max": nat_max,

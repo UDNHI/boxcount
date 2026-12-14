@@ -41,6 +41,9 @@ ICON_FILE_RE = re.compile(r"^(\d+(-[a-z0-9-]+)?|egg(-[a-z0-9-]+)?)\.png$")
 
 # ── 背景工作（一次只跑一個） ─────────────────────────────────────────────
 
+# 介面上可以點的外部網址（App 視窗裡會交給系統瀏覽器開）
+LINKS = {"https://veekun.com/dex/downloads"}
+
 class Job:
     def __init__(self, kind: str, save_id: str | None, total: int = 0):
         self.kind, self.save_id, self.total = kind, save_id, total
@@ -138,7 +141,8 @@ class App:
                            for n, v in status.items() if n in done_photos},
                 "calibrated": s.calibrated, "photos": photos, "summary": summ,
                 "stale": bool(photos) and (set(photos) != done_photos or newest_photo > cells_t),
-                "thumbs": {n: self._debug_urls(s, sid, n) for n in photos if n in done_photos}}
+                "thumbs": {n: self._debug_urls(s, sid, n) for n in photos if n in done_photos},
+                "box_names": {n: v for n, v in s.box_names().items() if n in photos}}
 
     @staticmethod
     def _debug_urls(s: Save, sid: str, name: str) -> dict:
@@ -359,6 +363,22 @@ class App:
             added.append(name)
         return {"added": added, "skipped": skipped}
 
+    def rename_box(self, s: Save, photo: str, name) -> dict:
+        """幫照片取遊戲裡的箱子名稱（空字串＝拿掉名稱）。報表、CSV 馬上跟著更新（不用重新辨識）。"""
+        photo = os.path.basename(self.photo_path(s, photo))
+        name = "".join(ch for ch in " ".join(str(name or "").split()) if ch.isprintable())   # 換行、Tab 變空白
+        if len(name) > 40:
+            raise SetupError(t("app.box_name_long"))
+        with self.lock:      # 拿著鎖：重產報表時不會剛好開始新的辨識
+            s.set_box_name(photo, name)
+            # 有工作在跑時不動輸出（會吃掉它的訊息）：打開報表時發現名稱比報表新會再重產
+            if not (self.job and self.job.state == "running"):
+                if os.path.exists(os.path.join(s.out, "cells.csv")):
+                    from .summarize import summarize
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        summarize(s)
+        return {"name": name}
+
     def remove_photo(self, s: Save, name: str) -> dict:
         """移除一張照片：照片移到垃圾桶（可以放回），這張的辨識結果、快取、手動對位、確認過的答案一起刪掉，
         其他照片的結果不動、不用重跑，報表直接更新。"""
@@ -400,6 +420,7 @@ class App:
             return keep
 
         drop_rows(s.labels)
+        s.set_box_name(name, "")
         cur = self.manual_corners(s)
         if cur.pop(name, None) is not None:
             if cur:
@@ -564,7 +585,8 @@ def make_handler(app: App):
                     if os.path.isfile(rp) and os.path.exists(os.path.join(s.out, "cells.csv")):
                         with open(rp, encoding="utf-8") as f:
                             m = re.search(r'<html lang="([^"]+)"', f.read(400))
-                        if os.path.getmtime(rp) < os.path.getmtime(REPORT_TEMPLATE) or \
+                        if os.path.getmtime(rp) < max(os.path.getmtime(REPORT_TEMPLATE),
+                                                      os.path.getmtime(s.boxes) if os.path.exists(s.boxes) else 0) or \
                                 not m or m.group(1) != i18n.get_lang():
                             # 舊版或別的語言產生的報表：重新產生（不用重新辨識）
                             with contextlib.redirect_stdout(io.StringIO()):
@@ -648,6 +670,16 @@ def make_handler(app: App):
                 s = app.save(p[2])
                 job = app.process(s, recalibrate=p[3] == "recalibrate")
                 return self._json(job.to_dict())
+            if p[0] == "api" and len(p) == 6 and p[1] == "saves" and p[3] == "photos" and p[5] == "rename":
+                return self._json(app.rename_box(app.save(p[2]), p[4], json.loads(body or b"{}").get("name")))
+            if p == ["api", "open-link"]:
+                # App 視窗裡的外部連結：用系統的瀏覽器開（只開固定的幾個網址）
+                url = json.loads(body or b"{}").get("url")
+                if url not in LINKS:
+                    raise SetupError(t("app.bad_path"))
+                from .launcher import open_folder
+                open_folder(url)       # macOS 的 open／Windows 的 startfile 也能開網址
+                return self._json({"ok": True})
             if p[0] == "api" and len(p) == 6 and p[1] == "saves" and p[3] == "photos" and p[5] == "remove":
                 return self._json(app.remove_photo(app.save(p[2]), p[4]))
             if p[0] == "api" and len(p) == 5 and p[1] == "saves" and p[3] == "corners":

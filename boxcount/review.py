@@ -93,7 +93,8 @@ def build_data(save: Save) -> dict:
                 "info": t("rev.info", novelty=c.get("novelty"), ncc=c.get("ncc1"), z=c.get("z", ""), margin=c.get("margin")),
             })
     mtime = os.path.getmtime(save.labels) if os.path.exists(save.labels) else 0
-    return {"refs": ref_list, "boxes": [{"photo": p, "cells": cs} for p, cs in boxes.items()],
+    names = save.box_names()
+    return {"refs": ref_list, "boxes": [{"photo": p, "name": names.get(p, ""), "cells": cs} for p, cs in boxes.items()],
             "labels": load_labels(save.labels), "labelsMtime": mtime * 1000, "dataset": save.dir,
             "title": save.name, "lang": lang, "t": strings(("rev.",))}
 
@@ -185,7 +186,7 @@ function render() {
       trs += '</tr>';
     }
     const done = b.cells.filter(c => L[K(b.photo, c)]).length;
-    out.push(`<h2>${esc(b.photo)} <small>${esc(T('rev.box_done', {done, n: b.cells.length}))}</small><button data-all="${bi}">${esc(T('rev.all_ok'))}</button></h2><table>${trs}</table>`);
+    out.push(`<h2>${b.name ? `${esc(b.name)} <small>${esc(b.photo)}</small>` : esc(b.photo)} <small>${esc(T('rev.box_done', {done, n: b.cells.length}))}</small><button data-all="${bi}">${esc(T('rev.all_ok'))}</button></h2><table>${trs}</table>`);
   });
   document.getElementById('boxes').innerHTML = out.join('');
   progress();
@@ -215,7 +216,7 @@ function open(bi, c) {
   cur = {bi, c}; const p = D.boxes[bi].photo, s = state(p, c);
   const cands = [...new Set(c.top)].map((k, i) => `<button class="cand" data-k="${k}"><kbd>${i + 1}</kbd><img src="${REF[k].icon}">${esc(nameOf(k))}<small>${esc(REF[k].alt)}</small></button>`).join('');
   const P = document.getElementById('panel');
-  P.innerHTML = `<div><b>${esc(p)}</b>　${esc(T('rev.pos', {r: c.row + 1, c: c.col + 1}))} <button style="float:right" id="x">✕</button></div>
+  P.innerHTML = `<div><b>${esc(D.boxes[bi].name || p)}</b>　${esc(T('rev.pos', {r: c.row + 1, c: c.col + 1}))} <button style="float:right" id="x">✕</button></div>
     <img class="crop" src="${c.crop}">
     <div>${esc(T('rev.pred'))}<b>${esc(nameOf(c.pred))}</b>${c.flag ? `<span style="color:#b58900">${esc(T('rev.not_sure'))}</span>` : ''}</div>
     <div class="row"><button class="primary" id="okb"><kbd>Enter</kbd> ${esc(T('rev.ok'))}</button></div>

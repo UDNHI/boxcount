@@ -30,7 +30,10 @@ input[type=text],select{font:inherit;border:1px solid var(--line);border-radius:
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px}
 .thumb{font-size:12px;color:var(--muted);text-align:center}
 .thumb img{width:100%;border-radius:4px;border:1px solid var(--line);display:block;cursor:zoom-in}
-.thumb .nm{margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thumb .nm{margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:text;border-radius:4px;padding:1px 3px}
+.thumb .nm:hover{background:#eef2f7}.thumb .nm b{color:var(--fg,#111)}.thumb .nm .fn{font-size:11px}
+.thumb .nm .pen{opacity:.45;margin-left:3px}.thumb .nm input{width:100%;font-size:12px;padding:2px 4px}
+.lbname{font-weight:600;min-width:0;flex:0 1 240px}
 .thumb .acts{display:flex;gap:4px;justify-content:center;flex-wrap:wrap}
 button.rm{color:var(--err)} button.primary.danger{background:var(--err);border-color:var(--err);color:#fff}
 .lb{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:9;padding:12px}
@@ -92,6 +95,48 @@ async function api(path, opt = {}) {
 const post = (p, body) => api(p, {method: 'POST', body: body ? JSON.stringify(body) : '', headers: {'Content-Type': 'application/json'}});
 let S = null, poller = null;
 
+// 參考圖示的下載頁（App 視窗裡交給系統瀏覽器開；伺服器只接受固定的網址）
+const ICONS_URL = 'https://veekun.com/dex/downloads';
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-ext]');
+  if (!a || !S || !S.native) return;
+  e.preventDefault();
+  post('/api/open-link', {url: a.href}).catch(err => alert(err.message));
+});
+
+// ── 箱子名稱：照片檔不改名（可能連到原始照片），只記「這張是遊戲裡的哪一箱」───
+const boxLabel = (s, n) => s.box_names[n] || n;
+const capHtml = (s, n) => (s.box_names[n] ? `<b>${esc(s.box_names[n])}</b> <span class="fn">${esc(n)}</span>` : esc(n)) + '<span class="pen">✎</span>';
+async function saveBoxName(id, s, n, v) {
+  v = v.trim();
+  if (v === (s.box_names[n] || '')) return true;
+  try {
+    const r = await post(`/api/saves/${encodeURIComponent(id)}/photos/${encodeURIComponent(n)}/rename`, {name: v});
+    if (r.name) s.box_names[n] = r.name; else delete s.box_names[n];
+    return true;
+  } catch (e) { alert(e.message); return false; }
+}
+function editCaption(id, s, el) {
+  if (el.querySelector('input')) return;
+  const n = el.dataset.name;
+  el.innerHTML = `<input type="text" maxlength="40" placeholder="${esc(t('save.box_name_ph'))}">`;
+  const inp = el.querySelector('input');
+  inp.value = s.box_names[n] || ''; inp.focus(); inp.select();
+  let done = false;
+  const finish = (save, next) => {
+    if (done) return; done = true;
+    const saving = save ? saveBoxName(id, s, n, inp.value) : Promise.resolve();
+    if (next) {       // Enter：馬上接著改下一張（這張在背景存）
+      const all = [...document.querySelectorAll('.thumb .nm')], nx = all[all.indexOf(el) + 1];
+      if (nx) editCaption(id, s, nx);
+    }
+    saving.then(() => { el.innerHTML = capHtml(s, n); el.title = t('save.rename'); });
+  };
+  inp.onkeydown = e => { if (e.isComposing || e.keyCode === 229) return;   // 輸入法選字中的 Enter 不算
+    if (e.key === 'Enter') { e.preventDefault(); finish(true, true); } else if (e.key === 'Escape') finish(false); };
+  inp.onblur = () => finish(true, false);
+}
+
 async function load() { S = await api('/api/state'); $('#ws').textContent = t('ui.workspace', {path: S.workspace}); }
 $('#openws').onclick = () => post('/api/open-folder').catch(e => alert(e.message));
 // App 視窗（pywebview）：用系統的開檔視窗
@@ -137,7 +182,7 @@ function setupCard(st) {
   return `<div class="card"><h2>${t('setup.title')}</h2>
   <div class="step"><div style="flex:1">
     ${st.icons ? `<div class="okc small">${esc(st.icons_msg)}</div>` : `
-    <p class="small">${t('setup.text')}</p>
+    <p class="small">${t('setup.text', {link: `<a href="${ICONS_URL}" target="_blank" rel="noopener" data-ext>${esc(t('setup.link'))}</a>`})}</p>
     <div class="row">${S.native ? `<button class="primary" id="iconsnative">${t('setup.pick')}</button>`
       : `<label class="btn primary">${t('setup.pick')}<input type="file" id="iconsdir" webkitdirectory multiple hidden></label>`}
     <span class="small" id="iconmsg">${st.icons_error ? `<span class="err">${esc(st.icons_msg)}</span>` : ''}</span></div>
@@ -218,11 +263,11 @@ async function pageSave(id) {
     <p class="small muted">${t('save.photos_help')}</p>
     <div class="drop" id="drop">${t('save.drop')}<input type="file" id="pick" multiple accept=".jpg,.jpeg,.png,.heic,image/*" hidden></div>
     <div class="small" id="upmsg"></div>
-    ${badPhotos.length ? `<div class="notice bad small">${t('save.bad_notice', {n: badPhotos.length, names: badPhotos.map(esc).join(t('save.list_sep'))})}</div>` : ''}
-    ${hasPhotos ? `<p class="small muted" style="margin:12px 0 0">${esc(t(Object.keys(s.thumbs).length ? 'save.n_photos_check' : 'save.n_photos', {n: s.photos.length}))}</p><div class="thumbs">` +
+    ${badPhotos.length ? `<div class="notice bad small">${t('save.bad_notice', {n: badPhotos.length, names: badPhotos.map(n => esc(boxLabel(s, n))).join(t('save.list_sep'))})}</div>` : ''}
+    ${hasPhotos ? `<p class="small muted" style="margin:12px 0 0">${esc(t(Object.keys(s.thumbs).length ? 'save.n_photos_check' : 'save.n_photos', {n: s.photos.length}))} ${esc(t('save.rename_hint'))}</p><div class="thumbs">` +
       s.photos.map(n => { const st = s.status[n], bad = st && !st.ok, th = s.thumbs[n];
         return `<div class="thumb ${bad ? 'bad' : ''}">${th ? `<img src="${th.small}" loading="lazy" data-zoom="${esc(n)}">` : `<div class="ph">${t('save.not_run')}</div>`}
-        <div class="nm" title="${esc(n)}">${esc(n)}</div>
+        <div class="nm" data-name="${esc(n)}" title="${esc(t('save.rename'))}">${capHtml(s, n)}</div>
         <div class="acts">${th ? `<button data-fix="${esc(n)}" ${bad ? 'class="primary"' : ''}>${t(bad ? 'save.manual_align' : 'save.adjust')}</button>` : ''}<button class="rm" data-rm="${esc(n)}" ${running ? 'disabled' : ''}>${t('save.remove')}</button></div>
         ${bad ? `<div class="st err">${t('save.align_failed')}</div>` : st && st.manual ? `<div class="st">${t('save.aligned_manually')}</div>` : ''}</div>`; }).join('') + `</div>` : ''}
   </div></div>`;
@@ -283,8 +328,9 @@ async function pageSave(id) {
   };
   $('#go').onclick = () => start('process');
   if ($('#recal')) $('#recal').onclick = async () => { if (await ask(`<p>${esc(t('save.recal_confirm'))}</p>`, t('save.recal'), false)) start('recalibrate'); };
-  document.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => cornerEditor(id, b.dataset.fix, running));
-  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removePhoto(id, b.dataset.rm));
+  document.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => cornerEditor(id, b.dataset.fix, running, boxLabel(s, b.dataset.fix)));
+  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removePhoto(id, b.dataset.rm, boxLabel(s, b.dataset.rm)));
+  document.querySelectorAll('.thumb .nm').forEach(el => el.onclick = () => editCaption(id, s, el));
   document.querySelectorAll('[data-zoom]').forEach(im => im.onclick = () => lightbox(id, s, im.dataset.zoom, running));
   if (job && job.state === 'running') watchJob(() => pageSave(id), j => { $('#job').innerHTML = jobHtml(j); });
 }
@@ -306,8 +352,8 @@ function ask(html, okText, danger = true) {
     ov.querySelector('#askok').focus();
   });
 }
-async function removePhoto(id, name) {
-  const ok = await ask(`<h3 style="margin-top:0">${t('rm.title', {name: esc(name)})}</h3>
+async function removePhoto(id, name, label = name) {
+  const ok = await ask(`<h3 style="margin-top:0">${t('rm.title', {name: esc(label)})}</h3>
     <p class="small">${t('rm.body')}</p>
     <p class="small muted">${t('rm.originals')}</p>`, t('rm.ok'));
   if (!ok) return;
@@ -325,29 +371,48 @@ function lightbox(id, s, name, running) {
   const ov = document.createElement('div');
   ov.className = 'lb';
   document.body.appendChild(ov);
-  const close = () => { ov.remove(); document.removeEventListener('keydown', key); };
+  let renamed = false;
+  const commit = async () => {      // 欄位裡改過的名稱先存好
+    const inp = ov.querySelector('.lbname');
+    if (inp && inp.value.trim() !== (s.box_names[list[i]] || '')) { if (await saveBoxName(id, s, list[i], inp.value)) renamed = true; }
+  };
+  const close = async () => {
+    await commit(); ov.remove(); document.removeEventListener('keydown', key);
+    if (renamed) pageSave(id);
+  };
+  const go = async d => { await commit(); i += d; show(); };
   const show = () => {
     const n = list[i], st = s.status[n] || {};
-    ov.innerHTML = `<div class="lbbox"><div class="row"><b>${esc(n)}</b><span class="small muted">${i + 1}/${list.length}</span>
+    ov.innerHTML = `<div class="lbbox"><div class="row"><input type="text" class="lbname" maxlength="40" placeholder="${esc(t('save.box_name_ph'))}" value="${esc(s.box_names[n] || '')}">
+      <span class="small muted">${esc(n)}</span><span class="small muted">${i + 1}/${list.length}</span>
       ${st.ok === false ? `<span class="small err">${t('save.align_failed')}</span>` : st.manual ? `<span class="small muted">${t('save.aligned_manually')}</span>` : ''}</div>
       <img src="${s.thumbs[n].big}">
-      <p class="small muted" style="margin:0 0 8px">${t('lb.help')}</p>
+      <p class="small muted" style="margin:0 0 8px">${t('lb.name_help')} ${t('lb.help')}</p>
       <div class="row"><button id="lbprev" ${i ? '' : 'disabled'}>${t('lb.prev')}</button><button id="lbnext" ${i < list.length - 1 ? '' : 'disabled'}>${t('lb.next')}</button>
       <button id="lbfix" ${st.ok === false ? 'class="primary"' : ''}>${t('save.adjust')}</button><button id="lbrm" class="rm" ${running ? 'disabled' : ''}>${t('lb.remove')}</button><button id="lbclose">${t('ui.close')}</button></div></div>`;
-    ov.querySelector('#lbprev').onclick = () => { if (i > 0) { i--; show(); } };
-    ov.querySelector('#lbnext').onclick = () => { if (i < list.length - 1) { i++; show(); } };
-    ov.querySelector('#lbfix').onclick = () => { close(); cornerEditor(id, list[i], running); };
-    ov.querySelector('#lbrm').onclick = () => { const n = list[i]; close(); removePhoto(id, n); };
+    ov.querySelector('#lbprev').onclick = () => { if (i > 0) go(-1); };
+    ov.querySelector('#lbnext').onclick = () => { if (i < list.length - 1) go(1); };
+    ov.querySelector('#lbfix').onclick = async () => { const n = list[i]; await close(); cornerEditor(id, n, running, boxLabel(s, n)); };
+    ov.querySelector('#lbrm').onclick = async () => { const n = list[i]; await close(); removePhoto(id, n, boxLabel(s, n)); };
     ov.querySelector('#lbclose').onclick = close;
+    const inp = ov.querySelector('.lbname');
+    inp.onkeydown = async e => {
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); await commit(); if (i < list.length - 1) { i++; show(); ov.querySelector('.lbname').focus(); } else close(); }
+    };
   };
-  const key = e => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft' && i > 0) { i--; show(); } else if (e.key === 'ArrowRight' && i < list.length - 1) { i++; show(); } };
+  const key = e => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape') { const inp = ov.querySelector('.lbname'); if (inp) inp.value = s.box_names[list[i]] || ''; close(); return; }
+    if (e.target.tagName === 'INPUT') return;          // 在名稱欄裡打字時，方向鍵只移動游標
+    if (e.key === 'ArrowLeft' && i > 0) go(-1); else if (e.key === 'ArrowRight' && i < list.length - 1) go(1);
+  };
   document.addEventListener('keydown', key);
   ov.addEventListener('pointerdown', e => { if (e.target === ov) close(); });
   show();
 }
 
 // ── 手動對位：拖四個角 ─────────────────────────────────
-async function cornerEditor(id, name, running) {
+async function cornerEditor(id, name, running, label = name) {
   const ov = document.createElement('div');
   ov.className = 'ed';
   ov.innerHTML = `<div class="edbox">${t('ed.loading')}</div>`;
@@ -359,7 +424,7 @@ async function cornerEditor(id, name, running) {
   const W = info.w, Hh = info.h;
   let pts = (info.corners || [[.25, .25], [.75, .25], [.75, .75], [.25, .75]].map(([x, y]) => [x * W, y * Hh])).map(p => [...p]);
   const r = W / 90, sw = W / 500;
-  ov.firstChild.innerHTML = `<h3>${t('ed.title', {name: esc(name)})}</h3>
+  ov.firstChild.innerHTML = `<h3>${t('ed.title', {name: esc(label)})}</h3>
     <p class="small" style="margin:0">${t('ed.help')}</p>
     ${info.ok === false ? `<p class="small err" style="margin:4px 0 0">${t('ed.not_aligned')}</p>` : ''}
     <div class="edwrap" id="edwrap"><img id="edimg" src="/s/${encodeURIComponent(id)}/preview/${encodeURIComponent(name)}?${Date.now()}" draggable="false">

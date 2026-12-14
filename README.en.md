@@ -37,8 +37,11 @@ There's no ready-made app for Windows or Intel Macs yet. If you're comfortable w
 
 boxcount compares every slot with the Pokémon box icons. The icons belong to the game's rights holders, so they aren't included in the app; you need to download them once:
 
-1. Go to the downloads section of veekun (veekun.com), download the "Pokémon icons" pack and unzip it
-2. The first time you open boxcount, click "Choose icon folder…" and choose the unzipped folder. boxcount finds the set it needs by itself
+1. On [veekun's download page](https://veekun.com/dex/downloads), download "Pokémon icons" under "Others" (about 450 KB)
+2. Open the downloaded file (on a Mac, double-click it to unpack it)
+3. The first time you open boxcount, click "Choose icon folder…" and choose the unpacked folder. boxcount finds the set it needs by itself
+
+The first-time screen in the app has the same link.
 
 Pokémon names and Dex data are built in, so nothing else needs downloading.
 
@@ -52,6 +55,8 @@ Pokémon names and Dex data are built in, so nothing else needs downloading.
    - Dex: have / missing / duplicates; click one to see which box it's in
    - Boxes: what was found in each box, searchable by name or number
    - Stats: progress by generation, most duplicated, form details
+
+**Name your boxes**: photos start out with their file names (such as IMG_2448.HEIC). Click the name under a thumbnail to give it the box's name from the game, and the report and Review slots use that name instead. When you enlarge a thumbnail, you can type the name while looking at the box name in the photo; Enter saves it and moves to the next photo. The photo files themselves are never renamed.
 
 For a bad or wrong photo, click "Remove" under its thumbnail: the photo goes to the Trash and its results are removed, without re-scanning the others.
 Caught more Pokémon later? Just add new photos and scan again.
