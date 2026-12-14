@@ -24,7 +24,7 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, data, review
+from . import __version__, review
 from .refs import load_refs
 from .run import PHOTO_EXT, list_photos, load_photo_status
 from .workspace import Save, SetupError, Workspace, list_games, load_profile
@@ -91,9 +91,7 @@ class App:
         except SetupError as e:
             if self.ws.config.get("icons", {}).get("gen5"):
                 icons_msg = str(e)
-        data_ok = os.path.exists(os.path.join(self.ws.data_dir, "species.csv")) and \
-            os.path.exists(os.path.join(self.ws.data_dir, "dex.csv"))
-        return {"icons": icons_ok, "icons_msg": icons_msg, "data": data_ok}
+        return {"icons": icons_ok, "icons_msg": icons_msg}
 
     def refs(self, icon_dir: str):
         key = (icon_dir, os.path.getmtime(icon_dir))
@@ -608,9 +606,6 @@ def make_handler(app: App):
                 if not app.native:
                     raise SetupError("只有 App 視窗能用")
                 return self._json(app.photos_from_paths(app.save(p[2]), json.loads(body or b"{}").get("paths")))
-            if p == ["api", "setup", "data"]:
-                job = app.start("data", None, lambda: data.build(app.ws.data_dir))
-                return self._json(job.to_dict())
             if p == ["api", "saves"]:
                 req = json.loads(body or b"{}")
                 name = (req.get("name") or "").strip()
@@ -686,7 +681,7 @@ def find_running(ws: Workspace, port: int = 8765) -> str | None:
 
 def ensure_workspace(ws: Workspace) -> None:
     if not os.path.exists(ws.config_path):
-        ws.set_config("data", "dir", "data")      # 建立 boxcount.toml，讓存檔資料夾找得到工作區
+        ws.set_config("calibration", "dir", "calibration")   # 建立 boxcount.toml，讓存檔資料夾找得到工作區
 
 
 def serve(ws: Workspace, port: int = 8765, open_browser: bool = True):

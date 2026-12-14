@@ -64,7 +64,7 @@ def save_labels(rows: list[dict], path: str) -> int:
 def build_data(save: Save) -> dict:
     out_dir = save.out
     refs = load_refs(save.icon_dir)
-    species = load_species(save.ws.data_dir)
+    species = load_species()
     ref_list = []
     for r in refs:
         if r.is_egg:

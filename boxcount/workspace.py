@@ -3,7 +3,6 @@
 工作區（workspace）：放使用者自己準備的素材，不進 git。
     boxcount.toml        設定：圖示資料夾等（往上層資料夾找到第一個就是工作區根目錄）
     icons/...            參考圖示（例如 veekun 圖示包的第五世代 icons/old）
-    data/                名稱與圖鑑資料（boxcount data 產生）
     calibration/<遊戲>/  校正結果：ui_template.png、grid.json（boxcount calibrate 產生）
 
 存檔資料夾（save）：一片卡帶一個，例如 saves/white2/
@@ -119,10 +118,6 @@ class Workspace:
         if not os.path.isdir(p):
             raise SetupError(f"找不到圖示資料夾 {p}")
         return p
-
-    @property
-    def data_dir(self) -> str:
-        return self.path(self.config.get("data", {}).get("dir", "data"))
 
     def calib_dir(self, game: str) -> str:
         return self.path(os.path.join(self.config.get("calibration", {}).get("dir", "calibration"), game))

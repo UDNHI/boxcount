@@ -6,9 +6,9 @@
     labels.csv     確認頁（boxcount review）產生；只採用 status=confirmed 的格子
     overrides.csv  手寫修正：
     photo,row,col,correct
-    IMG_2416.HEIC,4,5,empty        ← 這格其實是空的
-    IMG_2402.HEIC,0,3,492-sky      ← 正確的是 492 天空型態（鍵名同圖示檔名；母的加 -female）
-    IMG_2410.HEIC,2,0,egg          ← 蛋
+    IMG_0001.HEIC,4,5,empty        ← 這格其實是空的
+    IMG_0002.HEIC,0,3,492-sky      ← 正確的是 492 天空型態（鍵名同圖示檔名；母的加 -female）
+    IMG_0003.HEIC,2,0,egg          ← 蛋
 row/col 從 0 開始（確認報表滑鼠移到格子上會顯示 r?c?）。
 
 輸出（存檔資料夾的 out/）：
@@ -114,8 +114,8 @@ def summarize(save: Save):
     for r in refs:                       # 別名（例如 649-burn → 649）也能用在 overrides
         for a in r.aliases:
             by_key.setdefault(a, r)
-    species = load_species(save.ws.data_dir)
-    dex = load_dex(save.ws.data_dir, prof["regional_dex"]["pokedex"])
+    species = load_species()
+    dex = load_dex(prof["regional_dex"]["pokedex"])
     reg_no = {no: d for d, no in dex}
     overrides = load_overrides(save.overrides, save.labels)
 

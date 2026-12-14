@@ -21,4 +21,4 @@ boxcount = "boxcount.cli:main"
 packages = ["boxcount"]
 
 [tool.setuptools.package-data]
-boxcount = ["games/*.json", "static/*"]
+boxcount = ["games/*.json", "static/*", "pokeapi/*"]

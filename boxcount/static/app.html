@@ -94,7 +94,7 @@ window.addEventListener('hashchange', route);
 // ── 首頁 ─────────────────────────────────────────
 async function pageHome() {
   await load();
-  const st = S.setup, ready = st.icons && st.data;
+  const st = S.setup, ready = st.icons;
   let h = '';
   if (!ready) h += setupCard(st);
   h += `<div class="card"><h2>卡帶</h2>`;
@@ -107,20 +107,18 @@ async function pageHome() {
   h += `<h3 style="margin-top:18px">新增卡帶</h3><div class="row">
     <input type="text" id="nm" placeholder="名稱，例如：白2" maxlength="60">
     <select id="gm">${S.games.map(g => `<option value="${g.id}">${esc(g.name)}${g.calibrated ? '' : '（第一次用會先自動校正）'}</option>`).join('')}</select>
-    <button class="primary" id="add" ${ready ? '' : 'disabled title="請先完成上面的準備"'}>新增</button><span class="err small" id="adderr"></span></div></div>`;
+    <button class="primary" id="add" ${ready ? '' : 'disabled title="請先選好參考圖示"'}>新增</button><span class="err small" id="adderr"></span></div></div>`;
   $('#main').innerHTML = h;
   if (!ready) bindSetup(st);
   $('#add').onclick = async () => {
     try { const r = await post('/api/saves', {name: $('#nm').value, game: $('#gm').value}); location.hash = '#/s/' + encodeURIComponent(r.id); }
     catch (e) { $('#adderr').textContent = e.message; }
   };
-  if (S.job && S.job.state === 'running' && S.job.kind === 'data') watchJob(() => pageHome());
 }
 
 function setupCard(st) {
-  return `<div class="card"><h2>第一次使用：準備素材</h2>
-  <div class="step"><div class="num ${st.icons ? 'done' : ''}">${st.icons ? '✓' : '1'}</div><div style="flex:1">
-    <h3>參考圖示</h3>
+  return `<div class="card"><h2>第一次使用：準備參考圖示</h2>
+  <div class="step"><div style="flex:1">
     ${st.icons ? `<div class="okc small">${esc(st.icons_msg)}</div>` : `
     <p class="small">程式要拿每格跟寶可夢的箱子圖示比對。圖示屬於遊戲的權利人，所以不附在程式裡，請自己準備一份
     <b>第五世代箱子圖示</b>（32×32 的 PNG，檔名是全國編號：1.png～649.png）。
@@ -129,11 +127,6 @@ function setupCard(st) {
       : '<label class="btn primary">選擇圖示資料夾…<input type="file" id="iconsdir" webkitdirectory multiple hidden></label>'}
     <span class="small" id="iconmsg">${st.icons_msg && st.icons_msg !== '還沒有參考圖示' ? `<span class="err">${esc(st.icons_msg)}</span>` : ''}</span></div>
     <div class="bar" id="iconbar" hidden><div style="width:0"></div></div>`}
-  </div></div>
-  <div class="step"><div class="num ${st.data ? 'done' : ''}">${st.data ? '✓' : '2'}</div><div style="flex:1">
-    <h3>名稱與圖鑑資料</h3>
-    ${st.data ? `<div class="okc small">已下載</div>` : `<p class="small">中／日／英文名稱與各地區圖鑑，從 PokeAPI 下載（需要網路，約幾秒）。</p>
-    <div class="row"><button class="primary" id="dl">下載</button><span class="small" id="dlmsg"></span></div>`}
   </div></div></div>`;
 }
 
@@ -166,12 +159,6 @@ function bindSetup(st) {
     msg.textContent = '複製中…'; nb.disabled = true;
     try { const r = await post('/api/setup/icons/from-path', {path}); msg.innerHTML = `<span class="okc">完成：${r.species} 種</span>`; setTimeout(pageHome, 600); }
     catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; nb.disabled = false; }
-  };
-  const dl = $('#dl');
-  if (dl) dl.onclick = async () => {
-    dl.disabled = true; $('#dlmsg').textContent = '下載中…';
-    try { await post('/api/setup/data'); watchJob(j => { if (j.state === 'error') { $('#dlmsg').innerHTML = `<span class="err">${esc(j.error)}</span>`; dl.disabled = false; } else pageHome(); }); }
-    catch (e) { $('#dlmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; dl.disabled = false; }
   };
 }
 

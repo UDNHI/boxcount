@@ -43,9 +43,7 @@ python3 -m venv .venv
 
 以下都在 App 視窗（或瀏覽器）裡點：
 
-1. **第一次使用：準備素材**
-   - **參考圖示**：按「選擇圖示資料夾…」，選你下載的圖示包資料夾（見下方「參考圖示」），程式會自己找出第五世代那一組並複製一份。
-   - **名稱與圖鑑資料**：按「下載」（從 PokeAPI，需要網路）。
+1. **第一次使用：準備參考圖示**：按「選擇圖示資料夾…」，選你下載的圖示包資料夾（見下方「參考圖示」），程式會自己找出第五世代那一組並複製一份。寶可夢的名稱與圖鑑資料已經內置，不用另外下載；整個程式不會連網。
 2. **新增卡帶**：取個名字（例如「白2」）、選遊戲。
 3. **放照片**：拖進視窗，或點一下選檔案。拍壞或放錯的照片按縮圖下的「移除」：照片移到垃圾桶，這張的結果一起拿掉，其他照片不用重跑。
 4. **開始辨識**：第一次用某個遊戲時會先自動校正（約 1～2 分鐘），之後同遊戲的卡帶就直接辨識。
@@ -93,7 +91,6 @@ female/521.png …             公母外觀不同的母的版本（建議）
 網頁做的事都有對應指令，資料夾也是同一份：
 
 ```bash
-boxcount data                                      # 名稱與圖鑑資料
 boxcount init saves/white2 --game b2w2 --name 白2   # 建立卡帶資料夾，照片放進 saves/white2/photos/
 boxcount calibrate saves/white2                    # 校正（每個遊戲一次）
 boxcount run saves/white2                          # 辨識
@@ -109,7 +106,6 @@ boxcount evaluate saves/white2                     # 正確率細節（錯在哪
 ```
 boxcount.toml            工作區設定（圖示路徑）
 icons/                   參考圖示（自備；網頁上傳的放在 icons/gen5/）
-data/                    名稱、圖鑑（boxcount data）
 calibration/<遊戲>/      UI 範本、格子座標（boxcount calibrate）
 saves/<名稱>/            一片卡帶一個
   save.json              {"game": "b2w2", "name": "白2"}
@@ -143,5 +139,10 @@ PYTHON=python3 packaging/build_mac.sh     # → dist/boxcount.app、dist/boxcoun
 ```
 
 新增遊戲：在 `boxcount/games/` 加一個設定檔（圖示組、地區圖鑑、對位要排除的區域、格子預設值），再用實拍照片跑 `calibrate`。
+新的地區圖鑑或語言要重新產生內置的名稱資料：`boxcount data`（從 PokeAPI 下載原始表格到 `build/pokeapi-raw/`，整理後寫進 `boxcount/pokeapi/`）。
 
-名稱與圖鑑資料來自 [PokeAPI](https://github.com/PokeAPI/pokeapi)。Pokémon 相關名稱與圖像之權利屬於其權利人；本專案不包含任何遊戲圖像。
+名稱與圖鑑資料來自 [PokeAPI](https://github.com/PokeAPI/pokeapi)，以 BSD-3-Clause 授權內置在 `boxcount/pokeapi/`（授權全文見該資料夾的 `NOTICE.txt`）。Pokémon 相關名稱與圖像之權利屬於其權利人；本專案不包含任何遊戲圖像。
+
+## 授權
+
+程式碼以 [MIT 授權](LICENSE) 釋出：可以自由使用、修改、再發布，只要保留原本的著作權聲明。這個授權只涵蓋本專案的程式碼；`boxcount/pokeapi/` 的資料依 PokeAPI 的 BSD-3-Clause 授權，遊戲圖示、名稱等仍屬其權利人。

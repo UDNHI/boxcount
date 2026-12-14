@@ -1,7 +1,7 @@
 """指令列入口：boxcount <指令> ...
 
     boxcount                              開啟瀏覽器介面（一般使用者用這個就好）
-    boxcount data                         下載名稱／圖鑑資料到工作區 data/
+    boxcount data                         （開發者）從 PokeAPI 重新產生內置的名稱／圖鑑資料
     boxcount init <資料夾> --game b2w2     建立存檔資料夾（照片放進 <資料夾>/photos/）
     boxcount calibrate <資料夾>            第一次用某個遊戲時：建立 UI 範本、量格子
     boxcount run <資料夾>                  辨識
@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import os
 import sys
 
-from .workspace import Save, SetupError, Workspace, list_games, load_profile
+from .workspace import Save, SetupError, list_games, load_profile
 
 MODULES = {"app": "app", "calibrate": "calibrate", "run": "run", "review": "review", "summarize": "summarize",
            "evaluate": "evaluate", "synth": "synth"}
@@ -39,9 +40,10 @@ def cmd_init(argv):
 
 def cmd_data(argv):
     from . import data
-    ap = argparse.ArgumentParser(prog="boxcount data", description="產生 data/species.csv、dex.csv")
-    ap.parse_args(argv)
-    data.build(Workspace.find().data_dir)
+    ap = argparse.ArgumentParser(prog="boxcount data",
+                                 description="（開發者）從 PokeAPI 重新產生內置的 boxcount/pokeapi/species.csv、dex.csv")
+    ap.add_argument("--raw", default=os.path.join("build", "pokeapi-raw"), help="原始 CSV 快取資料夾")
+    data.build(ap.parse_args(argv).raw)
 
 
 def cmd_games(argv):
