@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="__LANG__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>__TITLE__</title>
 <style>
 :root{--line:#e5e7eb;--muted:#6b7280;--acc:#2563eb;--bg:#f7f7f8;--warn:#f59e0b}
@@ -62,10 +62,10 @@ td img{width:32px;height:32px;image-rendering:pixelated;display:block}
 <div class="kpi" id="kpi"></div>
 <div class="prog" id="prog"></div>
 <div class="tools">
-  <button class="pill" data-tab="dex">圖鑑</button>
-  <button class="pill" data-tab="boxes">箱子</button>
-  <button class="pill" data-tab="stats">統計</button>
-  <input type="search" id="q" placeholder="搜尋名字或編號，例如：皮卡丘、25">
+  <button class="pill" data-tab="dex"></button>
+  <button class="pill" data-tab="boxes"></button>
+  <button class="pill" data-tab="stats"></button>
+  <input type="search" id="q">
 </div>
 <div id="view"></div>
 <div class="note" id="note"></div>
@@ -78,6 +78,10 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const pad = n => String(n).padStart(3, '0');
 const pct = (a, b) => b ? Math.round(100 * a / b) : 0;
+// 介面文字（產生報表時的語言）；{x} 換成參數，數量是 1 時用「代號_one」
+const T = (k, p = {}) => (D.t[p.n === 1 && D.t[k + '_one'] ? k + '_one' : k] ?? k).replace(/\{(\w+)\}/g, (m, x) => p[x] ?? m);
+['dex', 'boxes', 'stats'].forEach(k => { document.querySelector(`[data-tab=${k}]`).textContent = T('rep.tab_' + k); });
+document.getElementById('q').placeholder = T('rep.search');
 
 // ── 從每箱每格算出所有數字（唯一的資料來源）──
 const count = {}, where = {}, formCount = {};
@@ -97,12 +101,12 @@ const natList = Array.from({length: D.natMax}, (_, i) => i + 1);
 const regList = D.regional.map(([, no]) => no);
 const haveIn = list => list.filter(no => count[no]).length;
 const icon = k => D.icons[k] || '';
-const zh = no => D.names[no][0];
-const dexLabel = no => `#${pad(no)}` + (regNo[no] !== undefined ? ` · ${D.region} ${pad(regNo[no])}` : '');
-const formLabel = k => { const [, form, fem, egg] = D.keys[k]; return egg ? '蛋' : [form, fem ? '♀' : ''].filter(Boolean).join(' '); };
-const cellName = k => { const [no, , , egg] = D.keys[k]; return egg ? '蛋' : zh(no) + (formLabel(k) ? `（${formLabel(k)}）` : ''); };
-const pos = (bi, i) => { const C = D.boxes[bi].cols; return `第 ${Math.floor(i / C) + 1} 列第 ${i % C + 1} 格`; };
-const boxName = bi => `第 ${bi + 1} 張（${D.boxes[bi].photo}）`;
+const nm = no => D.names[no][0];   // 目前語言的名字
+const dexLabel = no => `#${pad(no)}` + (regNo[no] !== undefined ? ` · ${esc(D.region)} ${pad(regNo[no])}` : '');
+const formLabel = k => { const [, form, fem, egg] = D.keys[k]; return egg ? T('rep.egg') : [form, fem ? '♀' : ''].filter(Boolean).join(' '); };
+const cellName = k => { const [no, , , egg] = D.keys[k]; return egg ? T('rep.egg') : nm(no) + (formLabel(k) ? ` (${formLabel(k)})` : ''); };
+const pos = (bi, i) => { const C = D.boxes[bi].cols; return T('rep.pos', {r: Math.floor(i / C) + 1, c: i % C + 1}); };
+const boxName = bi => T('rep.box_name', {i: bi + 1, photo: D.boxes[bi].photo});
 
 function matches(no, q) {
   if (!q) return true;
@@ -116,14 +120,12 @@ document.title = D.title;
 $('#title').textContent = D.title;
 const st = D.stats;
 $('#kpi').innerHTML = [
-  [filled - eggs, '隻寶可夢'], [Object.keys(count).length, '種'], [eggs, '顆蛋'],
-  [D.boxes.length, '箱（照片）'], [`${st.confirmed}/${st.cells}`, '格已人工確認'],
-].map(([v, l]) => `<div><b>${v}</b>${l}</div>`).join('');
-const progRow = (label, have, total) => `<div><div class="lab"><span>${label}</span><span><b>${have}</b> / ${total}（${pct(have, total)}%）</span></div><div class="bar"><i style="width:${pct(have, total)}%"></i></div></div>`;
-$('#prog').innerHTML = progRow(`${esc(D.region)}圖鑑`, haveIn(regList), regList.length) + progRow('全國圖鑑', haveIn(natList), natList.length);
-$('#note').innerHTML = `這裡算的是「箱子裡實際有的寶可夢」，不含手持隊伍，也不是遊戲內圖鑑的「見過／捕獲」數字。
-拍照辨識看不出異色、性別（外觀不同的少數除外）、性格與個體值。${st.unsure ? `<b>還有 ${st.unsure} 格程式沒把握、你也還沒確認</b>（箱子分頁裡的橘框），請到「逐格確認」看一下。` : ''}<br>
-同樣的資料也存成 CSV 在這片卡帶的 out/ 資料夾，可以用 Excel 或 Numbers 打開。`;
+  [filled - eggs, T('rep.k_pokemon')], [Object.keys(count).length, T('rep.k_species')], [eggs, T('rep.k_eggs')],
+  [D.boxes.length, T('rep.k_boxes')], [`${st.confirmed}/${st.cells}`, T('rep.k_confirmed')],
+].map(([v, l]) => `<div><b>${v}</b>${esc(l)}</div>`).join('');
+const progRow = (label, have, total) => `<div><div class="lab"><span>${label}</span><span><b>${have}</b> / ${total}${T('rep.pct', {p: pct(have, total)})}</span></div><div class="bar"><i style="width:${pct(have, total)}%"></i></div></div>`;
+$('#prog').innerHTML = progRow(esc(T('rep.dex', {region: D.region})), haveIn(regList), regList.length) + progRow(T('rep.national'), haveIn(natList), natList.length);
+$('#note').innerHTML = T('rep.note') + (st.unsure ? T('rep.note_unsure', {n: st.unsure}) : '') + '<br>' + T('rep.note_csv');
 
 // ── 狀態與切換 ──
 const S = {tab: 'dex', scope: 'regional', filter: 'all', q: '', focus: null};
@@ -140,7 +142,7 @@ function tile(no) {
   const n = count[no] || 0;
   return `<div class="t ${n ? 'has' : 'miss'}" ${n ? `data-no="${no}"` : ''} title="${esc(D.names[no].join(' / '))}">
     ${n ? `<span class="n">×${n}</span>` : ''}<img src="${icon(D.base[no])}" alt="">
-    <div class="nm">${esc(zh(no))}</div><div class="no">${dexLabel(no)}</div></div>`;
+    <div class="nm">${esc(nm(no))}</div><div class="no">${dexLabel(no)}</div></div>`;
 }
 function bindTiles() { document.querySelectorAll('.t.has').forEach(t => t.onclick = () => showWhere(+t.dataset.no)); }
 
@@ -150,11 +152,11 @@ function renderDex() {
   const n = k => list.filter(f[k]).length;
   const shown = list.filter(f[S.filter]).filter(no => matches(no, S.q));
   $('#view').innerHTML = `<div class="sub">
-      <select id="scope"><option value="regional">${esc(D.region)}圖鑑（${regList.length}）</option><option value="national">全國圖鑑（${D.natMax}）</option></select>
-      ${[['all', '全部'], ['have', '已有'], ['miss', '缺少'], ['dup', '有重複']].map(([k, l]) =>
-        `<button class="pill ${S.filter === k ? 'on' : ''}" data-f="${k}">${l}<small>${n(k)}</small></button>`).join('')}
-      <span class="small muted">點有的那格，看牠在哪一箱</span></div>
-    ${shown.length ? `<div class="dex">${shown.map(tile).join('')}</div>` : '<div class="empty">沒有符合的寶可夢</div>'}`;
+      <select id="scope"><option value="regional">${esc(T('rep.scope', {name: T('rep.dex', {region: D.region}), n: regList.length}))}</option><option value="national">${esc(T('rep.scope', {name: T('rep.national'), n: D.natMax}))}</option></select>
+      ${['all', 'have', 'miss', 'dup'].map(k =>
+        `<button class="pill ${S.filter === k ? 'on' : ''}" data-f="${k}">${esc(T('rep.f_' + k))}<small>${n(k)}</small></button>`).join('')}
+      <span class="small muted">${esc(T('rep.dex_hint'))}</span></div>
+    ${shown.length ? `<div class="dex">${shown.map(tile).join('')}</div>` : `<div class="empty">${esc(T('rep.none'))}</div>`}`;
   $('#scope').value = S.scope;
   $('#scope').onchange = e => { S.scope = e.target.value; render(); };
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.filter = b.dataset.f; render(); });
@@ -166,17 +168,17 @@ function renderBoxes() {
   const html = D.boxes.map((b, bi) => {
     let n = 0;
     const cells = b.cells.map((c, i) => {
-      if (!c || !c[0]) return `<div class="c ${c && c[1] ? 'uns' : ''}" title="空格"></div>`;
+      if (!c || !c[0]) return `<div class="c ${c && c[1] ? 'uns' : ''}" title="${esc(T('rep.empty_cell'))}"></div>`;
       n++;
       const k = c[0], [no, , , egg] = D.keys[k];
       const hit = (S.q && !egg && matches(no, S.q)) || (S.focus && S.focus[0] === bi && S.focus[1] === i);
       if (hit) hits++;
       return `<div class="c ${c[1] ? 'uns' : ''} ${hit ? 'hit' : ''}" title="${esc(cellName(k))}${egg ? '' : ' ' + dexLabel(no)}"><img src="${icon(k)}" alt=""></div>`;
     }).join('');
-    return `<div class="box" id="box${bi}"><h3><span>${esc(boxName(bi))}</span><span class="muted">${n} 隻</span></h3>
+    return `<div class="box" id="box${bi}"><h3><span>${esc(boxName(bi))}</span><span class="muted">${esc(T('rep.box_count', {n}))}</span></h3>
       <div class="cells ${S.q ? 'q' : ''}" style="grid-template-columns:repeat(${b.cols},64px)">${cells}</div></div>`;
   }).join('');
-  $('#view').innerHTML = `<div class="sub small muted">${S.q ? `找到 ${hits} 格` : '依照片順序。滑鼠停在圖示上會顯示名字；橘框是程式沒把握、還沒確認的格子。'}</div><div class="boxes">${html}</div>`;
+  $('#view').innerHTML = `<div class="sub small muted">${esc(S.q ? T('rep.found', {n: hits}) : T('rep.boxes_help'))}</div><div class="boxes">${html}</div>`;
   if (S.focus) document.getElementById('box' + S.focus[0]).scrollIntoView({block: 'center'});
 }
 
@@ -185,25 +187,25 @@ function renderStats() {
   const genRows = gens.map(([a, z], gi) => {
     z = Math.min(z, D.natMax);
     const nos = natList.slice(a - 1, z), have = haveIn(nos), tot = nos.reduce((s, no) => s + (count[no] || 0), 0);
-    return `<div><div class="lab"><span><b>第 ${gi + 1} 世代</b> <span class="muted">#${pad(a)}–${pad(z)}・共 ${tot} 隻</span></span><span><b>${have}</b> / ${nos.length}（${pct(have, nos.length)}%）</span></div><div class="bar"><i style="width:${pct(have, nos.length)}%"></i></div></div>`;
+    return `<div><div class="lab"><span><b>${T('rep.gen', {g: gi + 1})}</b> <span class="muted">${T('rep.gen_range', {a: pad(a), z: pad(z), n: tot})}</span></span><span><b>${have}</b> / ${nos.length}${T('rep.pct', {p: pct(have, nos.length)})}</span></div><div class="bar"><i style="width:${pct(have, nos.length)}%"></i></div></div>`;
   }).join('');
   const top = Object.keys(count).map(Number).filter(no => count[no] >= 2).sort((a, b) => count[b] - count[a] || a - b);
   const forms = Object.keys(formCount).filter(k => formLabel(k)).sort((a, b) => (D.keys[a][0] || 9999) - (D.keys[b][0] || 9999) || a.localeCompare(b));
-  $('#view').innerHTML = `<h2>各世代收集進度</h2><div class="gen">${genRows}</div>
-    <h2>重複最多的（${top.length} 種有 2 隻以上）</h2>
-    ${top.length ? `<div class="dex">${top.slice(0, 40).map(tile).join('')}</div>` : '<p class="muted small">沒有重複的寶可夢。</p>'}
-    ${forms.length ? `<h2>型態／母／蛋 明細</h2><table><tr><th></th><th>名字</th><th>型態</th><th>數量</th></tr>${forms.map(k =>
-      `<tr><td><img src="${icon(k)}" alt=""></td><td>${esc(D.keys[k][3] ? '蛋' : zh(D.keys[k][0]))}</td><td>${esc(formLabel(k))}</td><td>${formCount[k]}</td></tr>`).join('')}</table>` : ''}`;
+  $('#view').innerHTML = `<h2>${T('rep.gen_title')}</h2><div class="gen">${genRows}</div>
+    <h2>${T('rep.dups', {n: top.length})}</h2>
+    ${top.length ? `<div class="dex">${top.slice(0, 40).map(tile).join('')}</div>` : `<p class="muted small">${T('rep.no_dups')}</p>`}
+    ${forms.length ? `<h2>${T('rep.forms')}</h2><table><tr><th></th><th>${T('rep.th_name')}</th><th>${T('rep.th_form')}</th><th>${T('rep.th_count')}</th></tr>${forms.map(k =>
+      `<tr><td><img src="${icon(k)}" alt=""></td><td>${esc(D.keys[k][3] ? T('rep.egg') : nm(D.keys[k][0]))}</td><td>${esc(formLabel(k))}</td><td>${formCount[k]}</td></tr>`).join('')}</table>` : ''}`;
   bindTiles();
 }
 
 function showWhere(no) {
   const list = where[no] || [];
   const pop = $('#pop');
-  pop.querySelector('.in').innerHTML = `<div class="hd"><img src="${icon(D.base[no])}" alt=""><div><b>${esc(zh(no))}</b> ×${list.length}
-      <div class="small muted">${esc(D.names[no][1])} / ${esc(D.names[no][2])}・${dexLabel(no)}</div></div></div>
-    <ul>${list.map(([bi, i, k], j) => `<li data-j="${j}"><img src="${icon(k)}" alt=""><span>${esc(boxName(bi))}・${pos(bi, i)}${formLabel(k) ? `・${esc(formLabel(k))}` : ''}</span></li>`).join('')}</ul>
-    <p class="small muted" style="margin:8px 0 0">點一筆會跳到那一箱。</p>`;
+  pop.querySelector('.in').innerHTML = `<div class="hd"><img src="${icon(D.base[no])}" alt=""><div><b>${esc(nm(no))}</b> ×${list.length}
+      <div class="small muted">${esc(D.names[no][1])} / ${esc(D.names[no][2])} · ${dexLabel(no)}</div></div></div>
+    <ul>${list.map(([bi, i, k], j) => `<li data-j="${j}"><img src="${icon(k)}" alt=""><span>${esc(boxName(bi))} · ${esc(pos(bi, i))}${formLabel(k) ? ` · ${esc(formLabel(k))}` : ''}</span></li>`).join('')}</ul>
+    <p class="small muted" style="margin:8px 0 0">${esc(T('rep.jump'))}</p>`;
   pop.querySelectorAll('li').forEach(li => li.onclick = () => {
     const [bi, i] = list[+li.dataset.j];
     pop.classList.remove('on');

@@ -11,6 +11,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from .i18n import t
+
 S = 4  # 範本解析度倍率（對應 screen.WARP_SCALE）
 
 # reg：遊戲設定檔的 "register" 區塊
@@ -121,7 +123,7 @@ def build_template(warped_list: list[np.ndarray], reg: dict, init_index: int = 0
         if aligned:
             tpl = np.median(np.stack(aligned), axis=0).astype(np.uint8)
         if verbose:
-            print(f"  第 {r + 1} 輪：相關係數 min {min(ccs):.3f} / 中位數 {np.median(ccs):.3f}")
+            print(t("cal.round", r=r + 1, lo=min(ccs), med=float(np.median(ccs))))
     return tpl, ccs
 
 

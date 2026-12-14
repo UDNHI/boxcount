@@ -7,7 +7,7 @@
 body{margin:0;font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--text);font-size:15px;line-height:1.55}
 header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;gap:12px}
 header h1{font-size:18px;margin:0} header a{color:inherit;text-decoration:none}
-header .ws{margin-left:auto;color:var(--muted);font-size:12px}
+header .ws{margin-left:auto;color:var(--muted);font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
 main{max-width:960px;margin:0 auto;padding:24px}
 h2{font-size:17px;margin:0 0 12px} h3{font-size:15px;margin:0 0 8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:16px}
@@ -36,7 +36,9 @@ button.rm{color:var(--err)} button.primary.danger{background:var(--err);border-c
 .lb{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:9;padding:12px}
 .lbbox{background:#fff;border-radius:12px;padding:14px 16px;max-width:min(1060px,100%);max-height:100%;overflow:auto}
 .lbbox img{display:block;max-width:100%;max-height:70vh;border-radius:6px;margin:8px 0}
-header .hbtn{font-size:13px;padding:4px 10px}
+header .hbtn{font-size:13px;padding:4px 10px;white-space:nowrap;flex:none}
+#tagline{min-width:0}
+@media (max-width:860px){#tagline{display:none}}
 .thumb .ph{aspect-ratio:4/3;border:1px solid var(--line);border-radius:4px;display:grid;place-items:center;background:#fafafa}
 .bar{height:8px;background:#e5e7eb;border-radius:4px;overflow:hidden;margin:8px 0}
 .bar div{height:100%;background:var(--accent);transition:width .3s}
@@ -59,16 +61,30 @@ details summary{cursor:pointer;color:var(--accent)}
 #loupe{position:absolute;top:8px;left:8px;width:150px;height:150px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #0006;pointer-events:none;display:none}
 </style></head>
 <body>
-<header><h1><a href="#/">boxcount</a></h1><span class="muted small">拍 DS 箱子畫面，數出寶可夢</span><span class="ws" id="ws"></span><button class="hbtn" id="openws" title="打開資料夾">打開資料夾</button></header>
-<main id="main"><p class="muted">載入中…</p></main>
+<header><h1><a href="#/">boxcount</a></h1><span class="muted small" id="tagline"></span><span class="ws" id="ws"></span><button class="hbtn" id="openws"></button><select class="hbtn" id="lang"></select></header>
+<main id="main"><p class="muted">…</p></main>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const H = {'X-Boxcount': '1'};
+// 介面文字：/api/i18n 給目前語言的對照表；{x} 換成參數，數量是 1 時用「代號_one」
+let TT = {};
+const t = (k, p = {}) => (TT[p.n === 1 && TT[k + '_one'] ? k + '_one' : k] ?? k).replace(/\{(\w+)\}/g, (m, x) => p[x] ?? m);
+async function loadI18n() {
+  const r = await (await fetch('/api/i18n')).json();
+  TT = r.t;
+  document.documentElement.lang = r.lang;
+  $('#tagline').textContent = t('ui.tagline');
+  $('#openws').textContent = $('#openws').title = t('ui.open_folder');
+  const sel = $('#lang');
+  sel.title = t('ui.language');
+  sel.innerHTML = Object.entries(r.langs).map(([k, v]) => `<option value="${k}" ${k === r.lang ? 'selected' : ''}>${esc(v)}</option>`).join('');
+  sel.onchange = async () => { try { await post('/api/lang', {lang: sel.value}); location.reload(); } catch (e) { alert(e.message); } };
+}
 async function api(path, opt = {}) {
   let r;
   try { r = await fetch(path, {...opt, headers: {...H, ...(opt.headers || {})}}); }
-  catch (e) { throw new Error('連不上 boxcount：執行 boxcount 的視窗可能已經關掉了，請重新執行 boxcount 後重新整理這一頁'); }
+  catch (e) { throw new Error(TT['ui.err_connect'] || "Can't reach boxcount"); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
@@ -76,7 +92,7 @@ async function api(path, opt = {}) {
 const post = (p, body) => api(p, {method: 'POST', body: body ? JSON.stringify(body) : '', headers: {'Content-Type': 'application/json'}});
 let S = null, poller = null;
 
-async function load() { S = await api('/api/state'); $('#ws').textContent = '資料夾：' + S.workspace; }
+async function load() { S = await api('/api/state'); $('#ws').textContent = t('ui.workspace', {path: S.workspace}); }
 $('#openws').onclick = () => post('/api/open-folder').catch(e => alert(e.message));
 // App 視窗（pywebview）：用系統的開檔視窗
 const nativeApi = () => new Promise(r => window.pywebview && window.pywebview.api ? r(window.pywebview.api)
@@ -97,17 +113,18 @@ async function pageHome() {
   const st = S.setup, ready = st.icons;
   let h = '';
   if (!ready) h += setupCard(st);
-  h += `<div class="card"><h2>卡帶</h2>`;
-  if (!S.saves.length) h += `<p class="muted">還沒有卡帶。一片卡帶（一個存檔）建一個，例如「白2」。</p>`;
+  h += `<div class="card"><h2>${t('home.saves')}</h2>`;
+  if (!S.saves.length) h += `<p class="muted">${esc(t('home.no_saves'))}</p>`;
   h += `<div class="saves">` + S.saves.map(s => {
     const m = s.summary;
-    const line = m ? `${m.pokemon} 隻・${m.species} 種・${esc(m.region)} ${m.regional_have}/${m.regional_total}` : (s.photos.length ? `${s.photos.length} 張照片，還沒辨識` : '還沒有照片');
+    const line = esc(m ? t('home.save_line', {pokemon: m.pokemon, species: m.species, region: s.region, have: m.regional_have, total: m.regional_total})
+      : s.photos.length ? t('home.photos_not_run', {n: s.photos.length}) : t('home.no_photos'));
     return `<a class="save" href="#/s/${encodeURIComponent(s.id)}"><b>${esc(s.name)}</b><div class="muted small">${esc(s.game_name)}</div><div class="small">${line}</div></a>`;
   }).join('') + `</div>`;
-  h += `<h3 style="margin-top:18px">新增卡帶</h3><div class="row">
-    <input type="text" id="nm" placeholder="名稱，例如：白2" maxlength="60">
-    <select id="gm">${S.games.map(g => `<option value="${g.id}">${esc(g.name)}${g.calibrated ? '' : '（第一次用會先自動校正）'}</option>`).join('')}</select>
-    <button class="primary" id="add" ${ready ? '' : 'disabled title="請先選好參考圖示"'}>新增</button><span class="err small" id="adderr"></span></div></div>`;
+  h += `<h3 style="margin-top:18px">${t('home.add_title')}</h3><div class="row">
+    <input type="text" id="nm" placeholder="${esc(t('home.name_ph'))}" maxlength="60">
+    <select id="gm">${S.games.map(g => `<option value="${g.id}">${esc(g.name)}${g.calibrated ? '' : esc(t('home.first_cal'))}</option>`).join('')}</select>
+    <button class="primary" id="add" ${ready ? '' : `disabled title="${esc(t('home.add_disabled'))}"`}>${t('home.add')}</button><span class="err small" id="adderr"></span></div></div>`;
   $('#main').innerHTML = h;
   if (!ready) bindSetup(st);
   $('#add').onclick = async () => {
@@ -117,15 +134,13 @@ async function pageHome() {
 }
 
 function setupCard(st) {
-  return `<div class="card"><h2>第一次使用：準備參考圖示</h2>
+  return `<div class="card"><h2>${t('setup.title')}</h2>
   <div class="step"><div style="flex:1">
     ${st.icons ? `<div class="okc small">${esc(st.icons_msg)}</div>` : `
-    <p class="small">程式要拿每格跟寶可夢的箱子圖示比對。圖示屬於遊戲的權利人，所以不附在程式裡，請自己準備一份
-    <b>第五世代箱子圖示</b>（32×32 的 PNG，檔名是全國編號：1.png～649.png）。
-    例如 veekun 的「Pokémon icons」圖示包，解壓縮後直接選整個資料夾就好，程式會自己找到第五世代那一組。</p>
-    <div class="row">${S.native ? '<button class="primary" id="iconsnative">選擇圖示資料夾…</button>'
-      : '<label class="btn primary">選擇圖示資料夾…<input type="file" id="iconsdir" webkitdirectory multiple hidden></label>'}
-    <span class="small" id="iconmsg">${st.icons_msg && st.icons_msg !== '還沒有參考圖示' ? `<span class="err">${esc(st.icons_msg)}</span>` : ''}</span></div>
+    <p class="small">${t('setup.text')}</p>
+    <div class="row">${S.native ? `<button class="primary" id="iconsnative">${t('setup.pick')}</button>`
+      : `<label class="btn primary">${t('setup.pick')}<input type="file" id="iconsdir" webkitdirectory multiple hidden></label>`}
+    <span class="small" id="iconmsg">${st.icons_error ? `<span class="err">${esc(st.icons_msg)}</span>` : ''}</span></div>
     <div class="bar" id="iconbar" hidden><div style="width:0"></div></div>`}
   </div></div></div>`;
 }
@@ -135,19 +150,19 @@ function bindSetup(st) {
   if (inp) inp.onchange = async () => {
     const files = [...inp.files].filter(f => /^(\d+(-[a-z0-9-]+)?|egg(-[a-z0-9-]+)?)\.png$/i.test(f.name) && f.size < 64 * 1024);
     const msg = $('#iconmsg'), bar = $('#iconbar');
-    if (!files.length) { msg.innerHTML = '<span class="err">這個資料夾裡沒有像 25.png 這樣的圖示檔</span>'; return; }
-    bar.hidden = false; msg.textContent = `上傳 0/${files.length}`;
+    if (!files.length) { msg.innerHTML = `<span class="err">${esc(t('setup.no_icon_files'))}</span>`; return; }
+    bar.hidden = false; msg.textContent = t('setup.uploading', {done: 0, total: files.length});
     try {
       await post('/api/setup/icons/begin');
       let done = 0, i = 0;
       const worker = async () => { while (i < files.length) { const f = files[i++];
         const rel = (f.webkitRelativePath || f.name).split('/').map(encodeURIComponent).join('/');
         await api('/api/setup/icons/' + rel, {method: 'PUT', body: f});
-        done++; if (done % 25 === 0 || done === files.length) { msg.textContent = `上傳 ${done}/${files.length}`; bar.firstChild.style.width = (100 * done / files.length) + '%'; } } };
+        done++; if (done % 25 === 0 || done === files.length) { msg.textContent = t('setup.uploading', {done, total: files.length}); bar.firstChild.style.width = (100 * done / files.length) + '%'; } } };
       await Promise.all(Array.from({length: 8}, worker));
-      msg.textContent = '檢查中…';
+      msg.textContent = t('setup.checking');
       const r = await post('/api/setup/icons/finish');
-      msg.innerHTML = `<span class="okc">完成：${r.species} 種</span>`;
+      msg.innerHTML = `<span class="okc">${esc(t('setup.done', {n: r.species}))}</span>`;
       setTimeout(pageHome, 600);
     } catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   };
@@ -156,8 +171,8 @@ function bindSetup(st) {
     const msg = $('#iconmsg');
     const path = await (await nativeApi()).pick_folder();
     if (!path) return;
-    msg.textContent = '複製中…'; nb.disabled = true;
-    try { const r = await post('/api/setup/icons/from-path', {path}); msg.innerHTML = `<span class="okc">完成：${r.species} 種</span>`; setTimeout(pageHome, 600); }
+    msg.textContent = t('setup.copying'); nb.disabled = true;
+    try { const r = await post('/api/setup/icons/from-path', {path}); msg.innerHTML = `<span class="okc">${esc(t('setup.done', {n: r.species}))}</span>`; setTimeout(pageHome, 600); }
     catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; nb.disabled = false; }
   };
 }
@@ -176,14 +191,14 @@ function watchJob(onEnd, onTick) {
 function jobHtml(j) {
   if (!j) return '';
   const pct = j.total ? Math.round(100 * j.done / j.total) : 0;
-  const calibrating = j.state === 'running' && j.lines.some(l => l.startsWith('校正')) && !j.lines.includes('辨識中');
-  const head = j.state === 'running' ? (calibrating ? `校正中…（${j.elapsed} 秒，第一次約 1～2 分鐘）` : `辨識中…（${j.elapsed} 秒）`)
-    : j.state === 'error' ? `<span class="err">失敗：${esc(j.error)}</span>` : `<span class="okc">完成（${j.elapsed} 秒）</span>`;
-  const lines = j.lines.filter(l => !l.startsWith('→') && !l.startsWith('請打開'));
-  const bar = j.total && !calibrating ? `<div class="bar"><div style="width:${pct}%"></div></div><div class="small muted">辨識 ${j.done}/${j.total} 張</div>`
+  const calibrating = j.state === 'running' && j.phase === 'calibrate';
+  const head = j.state === 'running' ? esc(t(calibrating ? 'job.calibrating' : 'job.recognizing', {s: j.elapsed}))
+    : j.state === 'error' ? `<span class="err">${esc(t('job.failed', {err: j.error}))}</span>` : `<span class="okc">${esc(t('job.done', {s: j.elapsed}))}</span>`;
+  const lines = j.lines.filter(l => !l.startsWith('→'));
+  const bar = j.total && !calibrating ? `<div class="bar"><div style="width:${pct}%"></div></div><div class="small muted">${esc(t('job.progress', {done: j.done, total: j.total}))}</div>`
     : j.state === 'running' ? '<div class="bar"><div style="width:100%;opacity:.3"></div></div>' : '';
   const log = `<pre class="log">${esc(lines.join('\n'))}</pre>`;
-  return `<div>${head}</div>${bar}${j.state === 'running' ? log : `<details><summary class="small">詳細紀錄</summary>${log}</details>`}`;
+  return `<div>${head}</div>${bar}${j.state === 'running' ? log : `<details><summary class="small">${t('job.log')}</summary>${log}</details>`}`;
 }
 
 // ── 卡帶頁 ─────────────────────────────────────────
@@ -191,47 +206,47 @@ async function pageSave(id) {
   await load();
   let s;
   try { s = await api('/api/saves/' + encodeURIComponent(id)); }
-  catch (e) { $('#main').innerHTML = `<div class="card err">${esc(e.message)}</div><a href="#/">← 回首頁</a>`; return; }
+  catch (e) { $('#main').innerHTML = `<div class="card err">${esc(e.message)}</div><a href="#/">${t('save.back_home')}</a>`; return; }
   const job = S.job && S.job.save === id ? S.job : null;
   const running = !!(S.job && S.job.state === 'running');
   const m = s.summary, acc = s.accuracy;
   const hasPhotos = s.photos.length > 0;
   const badPhotos = s.photos.filter(n => s.status[n] && !s.status[n].ok);
-  let h = `<p><a href="#/">← 所有卡帶</a></p><div class="card"><h2>${esc(s.name)} <span class="muted small">${esc(s.game_name)}</span></h2>`;
+  let h = `<p><a href="#/">${t('save.back')}</a></p><div class="card"><h2>${esc(s.name)} <span class="muted small">${esc(s.game_name)}</span></h2>`;
 
-  h += `<div class="step"><div class="num ${hasPhotos ? 'done' : ''}">1</div><div style="flex:1"><h3>照片</h3>
-    <p class="small muted">用手機拍 PC 箱子的下螢幕，一箱一張；正面、整個螢幕入鏡、避免反光。可以直接放 iPhone 的 HEIC。</p>
-    <div class="drop" id="drop">把照片拖到這裡，或<b>點這裡選擇</b><input type="file" id="pick" multiple accept=".jpg,.jpeg,.png,.heic,image/*" hidden></div>
+  h += `<div class="step"><div class="num ${hasPhotos ? 'done' : ''}">1</div><div style="flex:1"><h3>${t('save.photos')}</h3>
+    <p class="small muted">${t('save.photos_help')}</p>
+    <div class="drop" id="drop">${t('save.drop')}<input type="file" id="pick" multiple accept=".jpg,.jpeg,.png,.heic,image/*" hidden></div>
     <div class="small" id="upmsg"></div>
-    ${badPhotos.length ? `<div class="notice bad small">有 ${badPhotos.length} 張照片沒對準螢幕（${badPhotos.map(esc).join('、')}），那幾箱的結果可能不準。請點下面紅框照片的「手動對位」，把四個點拖到螢幕四角。</div>` : ''}
-    ${hasPhotos ? `<p class="small muted" style="margin:12px 0 0">${s.photos.length} 張照片${Object.keys(s.thumbs).length ? '。點縮圖放大檢查：每格的黃色十字應該落在寶可夢圖示中央，整張偏掉就按「調整位置」' : ''}</p><div class="thumbs">` +
-      s.photos.map(n => { const st = s.status[n], bad = st && !st.ok, t = s.thumbs[n];
-        return `<div class="thumb ${bad ? 'bad' : ''}">${t ? `<img src="${t.small}" loading="lazy" data-zoom="${esc(n)}">` : '<div class="ph">未辨識</div>'}
+    ${badPhotos.length ? `<div class="notice bad small">${t('save.bad_notice', {n: badPhotos.length, names: badPhotos.map(esc).join(t('save.list_sep'))})}</div>` : ''}
+    ${hasPhotos ? `<p class="small muted" style="margin:12px 0 0">${esc(t(Object.keys(s.thumbs).length ? 'save.n_photos_check' : 'save.n_photos', {n: s.photos.length}))}</p><div class="thumbs">` +
+      s.photos.map(n => { const st = s.status[n], bad = st && !st.ok, th = s.thumbs[n];
+        return `<div class="thumb ${bad ? 'bad' : ''}">${th ? `<img src="${th.small}" loading="lazy" data-zoom="${esc(n)}">` : `<div class="ph">${t('save.not_run')}</div>`}
         <div class="nm" title="${esc(n)}">${esc(n)}</div>
-        <div class="acts">${t ? `<button data-fix="${esc(n)}" ${bad ? 'class="primary"' : ''}>${bad ? '手動對位' : '調整位置'}</button>` : ''}<button class="rm" data-rm="${esc(n)}" ${running ? 'disabled' : ''}>移除</button></div>
-        ${bad ? '<div class="st err">對位失敗，結果可能不準</div>' : st && st.manual ? '<div class="st">已手動對位</div>' : ''}</div>`; }).join('') + `</div>` : ''}
+        <div class="acts">${th ? `<button data-fix="${esc(n)}" ${bad ? 'class="primary"' : ''}>${t(bad ? 'save.manual_align' : 'save.adjust')}</button>` : ''}<button class="rm" data-rm="${esc(n)}" ${running ? 'disabled' : ''}>${t('save.remove')}</button></div>
+        ${bad ? `<div class="st err">${t('save.align_failed')}</div>` : st && st.manual ? `<div class="st">${t('save.aligned_manually')}</div>` : ''}</div>`; }).join('') + `</div>` : ''}
   </div></div>`;
 
-  const calNote = s.calibrated ? '' : `<div class="notice small">第一次用「${esc(s.game_name)}」：會先用這些照片自動校正（約 1～2 分鐘，需要至少 3 張、建議 5 張以上不同的箱子，箱子越滿越好）。</div>`;
-  h += `<div class="step"><div class="num ${m && !s.stale ? 'done' : ''}">2</div><div style="flex:1"><h3>辨識</h3>${calNote}
-    ${s.stale && m ? `<div class="notice small">有新照片還沒辨識。</div>` : ''}
-    <div class="row"><button class="primary" id="go" ${!hasPhotos || running ? 'disabled' : ''}>${m ? '重新辨識' : '開始辨識'}</button>
-    ${running && !job ? '<span class="small muted">另一片卡帶正在處理中…</span>' : ''}</div>
+  const calNote = s.calibrated ? '' : `<div class="notice small">${t('save.cal_note', {game: esc(s.game_name)})}</div>`;
+  h += `<div class="step"><div class="num ${m && !s.stale ? 'done' : ''}">2</div><div style="flex:1"><h3>${t('save.recognize')}</h3>${calNote}
+    ${s.stale && m ? `<div class="notice small">${t('save.stale')}</div>` : ''}
+    <div class="row"><button class="primary" id="go" ${!hasPhotos || running ? 'disabled' : ''}>${t(m ? 'save.rerun' : 'save.start')}</button>
+    ${running && !job ? `<span class="small muted">${t('save.other_running')}</span>` : ''}</div>
     <div id="job" style="margin-top:10px">${job ? jobHtml(job) : ''}</div>
-    ${s.calibrated ? `<details style="margin-top:10px"><summary class="small">進階：重新校正</summary>
-      <p class="small">只有在<b>很多張</b>照片的十字都偏到同一邊時才需要：用這片卡帶的全部照片重新量「${esc(s.game_name)}」的畫面與格子位置，再重新辨識。</p>
-      <button id="recal" ${running ? 'disabled' : ''}>重新校正</button></details>` : ''}
+    ${s.calibrated ? `<details style="margin-top:10px"><summary class="small">${t('save.adv_recal')}</summary>
+      <p class="small">${t('save.recal_help', {game: esc(s.game_name)})}</p>
+      <button id="recal" ${running ? 'disabled' : ''}>${t('save.recal')}</button></details>` : ''}
   </div></div>`;
 
-  h += `<div class="step"><div class="num ${m && m.confirmed === m.cells ? 'done' : ''}">3</div><div style="flex:1"><h3>結果</h3>`;
+  h += `<div class="step"><div class="num ${m && m.confirmed === m.cells ? 'done' : ''}">3</div><div style="flex:1"><h3>${t('save.results')}</h3>`;
   if (m) {
-    h += `<div class="kpi"><div><b>${m.pokemon}</b>隻</div><div><b>${m.species}</b>種</div><div><b>${m.eggs}</b>蛋</div>
-      <div><b>${m.regional_have}/${m.regional_total}</b>${esc(m.region)}圖鑑</div><div><b>${m.national_have}/${m.national_max}</b>全國圖鑑</div></div>
-      <div class="row"><a class="btn primary" href="/s/${encodeURIComponent(id)}/review">逐格確認</a><a class="btn" href="/s/${encodeURIComponent(id)}/report">看報表</a></div>
-      <p class="small" style="margin-top:10px">已確認 ${m.confirmed}/${m.cells} 格${m.unsure ? `，<span class="warn">程式沒把握而你還沒看的：${m.unsure} 格</span>` : ''}。
-      逐格確認時改正的答案會直接用在報表上。</p>
-      ${acc ? `<p class="small muted">程式在你確認過的 ${acc.total} 格中答對 ${acc.ok} 格（${(100 * acc.ok / acc.total).toFixed(1)}%）。</p>` : ''}`;
-  } else h += `<p class="small muted">辨識完會出現在這裡。</p>`;
+    h += `<div class="kpi"><div><b>${m.pokemon}</b>${t('save.k_pokemon')}</div><div><b>${m.species}</b>${t('save.k_species')}</div><div><b>${m.eggs}</b>${t('save.k_eggs')}</div>
+      <div><b>${m.regional_have}/${m.regional_total}</b>${esc(t('save.k_dex', {region: s.region}))}</div><div><b>${m.national_have}/${m.national_max}</b>${t('save.k_national')}</div></div>
+      <div class="row"><a class="btn primary" href="/s/${encodeURIComponent(id)}/review">${t('save.review')}</a><a class="btn" href="/s/${encodeURIComponent(id)}/report">${t('save.report')}</a></div>
+      <p class="small" style="margin-top:10px">${t('save.confirmed', {done: m.confirmed, total: m.cells})}${m.unsure ? `${t('ui.sep')}<span class="warn">${t('save.unsure', {n: m.unsure})}</span>` : ''}${t('ui.period')}
+      ${t('save.confirmed_note')}</p>
+      ${acc ? `<p class="small muted">${t('save.accuracy', {total: acc.total, ok: acc.ok, pct: (100 * acc.ok / acc.total).toFixed(1)})}</p>` : ''}`;
+  } else h += `<p class="small muted">${t('save.after_run')}</p>`;
   h += `</div></div></div>`;
   $('#main').innerHTML = h;
 
@@ -241,9 +256,9 @@ async function pageSave(id) {
     if (!S.native) return pick.click();
     const paths = await (await nativeApi()).pick_photos();
     if (!paths || !paths.length) return;
-    $('#upmsg').textContent = `複製 ${paths.length} 張照片…`;
+    $('#upmsg').textContent = t('save.copying_photos', {n: paths.length});
     try { const r = await post(`/api/saves/${encodeURIComponent(id)}/photos/from-paths`, {paths});
-      if (r.skipped.length) alert('略過（不是 JPG／PNG／HEIC）：' + r.skipped.join('、'));
+      if (r.skipped.length) alert(t('save.skipped', {names: r.skipped.join(t('save.list_sep'))}));
       pageSave(id); }
     catch (e) { $('#upmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   };
@@ -253,10 +268,10 @@ async function pageSave(id) {
   pick.onchange = () => upload([...pick.files]);
   async function upload(files) {
     files = files.filter(f => /\.(jpe?g|png|heic)$/i.test(f.name));
-    if (!files.length) { $('#upmsg').innerHTML = '<span class="err">只能放 JPG、PNG、HEIC</span>'; return; }
+    if (!files.length) { $('#upmsg').innerHTML = `<span class="err">${t('save.only_types')}</span>`; return; }
     try {
       for (let i = 0; i < files.length; i++) {
-        $('#upmsg').textContent = `上傳 ${i + 1}/${files.length}：${files[i].name}`;
+        $('#upmsg').textContent = t('save.uploading', {i: i + 1, n: files.length, name: files[i].name});
         await api(`/api/saves/${encodeURIComponent(id)}/photos/${encodeURIComponent(files[i].name)}`, {method: 'PUT', body: files[i]});
       }
       pageSave(id);
@@ -267,7 +282,7 @@ async function pageSave(id) {
     catch (e) { $('#job').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   };
   $('#go').onclick = () => start('process');
-  if ($('#recal')) $('#recal').onclick = () => { if (confirm('用這片卡帶的照片重新校正，並重新辨識？')) start('recalibrate'); };
+  if ($('#recal')) $('#recal').onclick = async () => { if (await ask(`<p>${esc(t('save.recal_confirm'))}</p>`, t('save.recal'), false)) start('recalibrate'); };
   document.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => cornerEditor(id, b.dataset.fix, running));
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removePhoto(id, b.dataset.rm));
   document.querySelectorAll('[data-zoom]').forEach(im => im.onclick = () => lightbox(id, s, im.dataset.zoom, running));
@@ -275,12 +290,12 @@ async function pageSave(id) {
 }
 
 // ── 移除照片 ─────────────────────────────────
-function ask(html, okText) {
+function ask(html, okText, danger = true) {
   return new Promise(res => {
     const ov = document.createElement('div');
     ov.className = 'lb';
     ov.innerHTML = `<div class="lbbox" style="max-width:440px">${html}<div class="row" style="justify-content:flex-end;margin-top:14px">
-      <button id="askno">取消</button><button id="askok" class="primary danger">${esc(okText)}</button></div></div>`;
+      <button id="askno">${t('ui.cancel')}</button><button id="askok" class="primary ${danger ? 'danger' : ''}">${esc(okText)}</button></div></div>`;
     document.body.appendChild(ov);
     const done = v => { ov.remove(); document.removeEventListener('keydown', key); res(v); };
     const key = e => { if (e.key === 'Escape') done(false); };
@@ -292,14 +307,13 @@ function ask(html, okText) {
   });
 }
 async function removePhoto(id, name) {
-  const ok = await ask(`<h3 style="margin-top:0">移除 ${esc(name)}？</h3>
-    <p class="small">照片會移到<b>垃圾桶</b>（之後還可以從垃圾桶放回來，再拖進來重新辨識）。<br>
-    這張的辨識結果、手動對位、逐格確認過的答案會一起刪掉；其他照片不受影響，報表會馬上更新。</p>
-    <p class="small muted">你原本手機或相簿裡的照片不會被動到。</p>`, '移除');
+  const ok = await ask(`<h3 style="margin-top:0">${t('rm.title', {name: esc(name)})}</h3>
+    <p class="small">${t('rm.body')}</p>
+    <p class="small muted">${t('rm.originals')}</p>`, t('rm.ok'));
   if (!ok) return;
   try {
     const r = await post(`/api/saves/${encodeURIComponent(id)}/photos/${encodeURIComponent(name)}/remove`);
-    if (!r.trash) alert('這台電腦不能直接丟垃圾桶，照片已移到這片卡帶資料夾裡的 removed 資料夾。');
+    if (!r.trash) alert(t('rm.fallback'));
   } catch (e) { alert(e.message); }
   pageSave(id);
 }
@@ -315,11 +329,11 @@ function lightbox(id, s, name, running) {
   const show = () => {
     const n = list[i], st = s.status[n] || {};
     ov.innerHTML = `<div class="lbbox"><div class="row"><b>${esc(n)}</b><span class="small muted">${i + 1}/${list.length}</span>
-      ${st.ok === false ? '<span class="small err">對位失敗，結果可能不準</span>' : st.manual ? '<span class="small muted">已手動對位</span>' : ''}</div>
+      ${st.ok === false ? `<span class="small err">${t('save.align_failed')}</span>` : st.manual ? `<span class="small muted">${t('save.aligned_manually')}</span>` : ''}</div>
       <img src="${s.thumbs[n].big}">
-      <p class="small muted" style="margin:0 0 8px">每格的黃色十字應該落在寶可夢圖示中央。整張偏掉就按「調整位置」，把四個點拖到螢幕四角。</p>
-      <div class="row"><button id="lbprev" ${i ? '' : 'disabled'}>← 上一張</button><button id="lbnext" ${i < list.length - 1 ? '' : 'disabled'}>下一張 →</button>
-      <button id="lbfix" ${st.ok === false ? 'class="primary"' : ''}>調整位置</button><button id="lbrm" class="rm" ${running ? 'disabled' : ''}>移除這張</button><button id="lbclose">關閉</button></div></div>`;
+      <p class="small muted" style="margin:0 0 8px">${t('lb.help')}</p>
+      <div class="row"><button id="lbprev" ${i ? '' : 'disabled'}>${t('lb.prev')}</button><button id="lbnext" ${i < list.length - 1 ? '' : 'disabled'}>${t('lb.next')}</button>
+      <button id="lbfix" ${st.ok === false ? 'class="primary"' : ''}>${t('save.adjust')}</button><button id="lbrm" class="rm" ${running ? 'disabled' : ''}>${t('lb.remove')}</button><button id="lbclose">${t('ui.close')}</button></div></div>`;
     ov.querySelector('#lbprev').onclick = () => { if (i > 0) { i--; show(); } };
     ov.querySelector('#lbnext').onclick = () => { if (i < list.length - 1) { i++; show(); } };
     ov.querySelector('#lbfix').onclick = () => { close(); cornerEditor(id, list[i], running); };
@@ -336,25 +350,25 @@ function lightbox(id, s, name, running) {
 async function cornerEditor(id, name, running) {
   const ov = document.createElement('div');
   ov.className = 'ed';
-  ov.innerHTML = '<div class="edbox">載入照片中…</div>';
+  ov.innerHTML = `<div class="edbox">${t('ed.loading')}</div>`;
   document.body.appendChild(ov);
   const close = () => ov.remove();
   let info;
   try { info = await api(`/api/saves/${encodeURIComponent(id)}/photo/${encodeURIComponent(name)}`); }
-  catch (e) { ov.firstChild.innerHTML = `<p class="err">${esc(e.message)}</p><button>關閉</button>`; ov.querySelector('button').onclick = close; return; }
+  catch (e) { ov.firstChild.innerHTML = `<p class="err">${esc(e.message)}</p><button>${t('ui.close')}</button>`; ov.querySelector('button').onclick = close; return; }
   const W = info.w, Hh = info.h;
   let pts = (info.corners || [[.25, .25], [.75, .25], [.75, .75], [.25, .75]].map(([x, y]) => [x * W, y * Hh])).map(p => [...p]);
   const r = W / 90, sw = W / 500;
-  ov.firstChild.innerHTML = `<h3>手動對位：${esc(name)}</h3>
-    <p class="small" style="margin:0">把四個黃點拖到<b>下螢幕發亮畫面</b>的四個角（畫面最外緣，不含黑色邊框）。差一點點沒關係，程式會再自動微調。</p>
-    ${info.ok === false ? '<p class="small err" style="margin:4px 0 0">目前這張沒對準：黃框是程式自己找的位置。</p>' : ''}
+  ov.firstChild.innerHTML = `<h3>${t('ed.title', {name: esc(name)})}</h3>
+    <p class="small" style="margin:0">${t('ed.help')}</p>
+    ${info.ok === false ? `<p class="small err" style="margin:4px 0 0">${t('ed.not_aligned')}</p>` : ''}
     <div class="edwrap" id="edwrap"><img id="edimg" src="/s/${encodeURIComponent(id)}/preview/${encodeURIComponent(name)}?${Date.now()}" draggable="false">
       <svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none"><polygon id="edpoly" fill="rgba(37,99,235,.12)" stroke="#ffe600" stroke-width="${sw}"/>
       ${[0, 1, 2, 3].map(i => `<circle data-i="${i}" r="${r}" stroke-width="${sw}"/>`).join('')}</svg>
       <canvas id="loupe" width="150" height="150"></canvas></div>
-    <div class="row"><button class="primary" id="edsave" ${running ? 'disabled' : ''}>儲存並重新辨識這張</button>
-      ${info.manual ? '<button id="edauto">改回自動</button>' : ''}<button id="edcancel">取消</button>
-      <span class="small" id="edmsg">${running ? '<span class="warn">有工作在跑，等它結束再儲存</span>' : ''}</span></div>`;
+    <div class="row"><button class="primary" id="edsave" ${running ? 'disabled' : ''}>${t('ed.save')}</button>
+      ${info.manual ? `<button id="edauto">${t('ed.auto')}</button>` : ''}<button id="edcancel">${t('ui.cancel')}</button>
+      <span class="small" id="edmsg">${running ? `<span class="warn">${t('ed.busy')}</span>` : ''}</span></div>`;
   const svg = ov.querySelector('svg'), poly = ov.querySelector('#edpoly'), img = ov.querySelector('#edimg'),
     loupe = ov.querySelector('#loupe'), lc = loupe.getContext('2d'), circles = [...ov.querySelectorAll('circle')];
   const draw = () => {
@@ -388,12 +402,12 @@ async function cornerEditor(id, name, running) {
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
   draw();
   const submit = async corners => {
-    $('#edmsg').textContent = '儲存中…';
+    $('#edmsg').textContent = t('ed.saving');
     ov.querySelectorAll('button').forEach(b => b.disabled = true);
     try {
       const res = await post(`/api/saves/${encodeURIComponent(id)}/corners/${encodeURIComponent(name)}`, {corners});
       close();
-      if (!res.job) alert('已儲存。按「開始辨識」時會用這個位置。');
+      if (!res.job) alert(t('ed.saved'));
       pageSave(id);
     } catch (e) { $('#edmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; ov.querySelectorAll('button').forEach(b => b.disabled = false); }
   };
@@ -403,6 +417,6 @@ async function cornerEditor(id, name, running) {
   ov.addEventListener('pointerdown', e => { if (e.target === ov) close(); });
 }
 
-route();
+loadI18n().then(route, () => route());
 </script>
 </body></html>

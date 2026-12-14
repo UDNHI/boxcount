@@ -20,6 +20,7 @@ from . import __version__
 from .app import DEFAULT_WS, ensure_workspace, find_running, make_server
 from .run import PHOTO_EXT
 from .workspace import Workspace
+from .i18n import t
 
 LOG_NAME = "boxcount.log"
 LOG_MAX = 2 * 1024 * 1024
@@ -64,7 +65,7 @@ class NativeApi:
         import webview
         exts = ";".join(f"*{e};*{e.upper()}" for e in PHOTO_EXT)
         r = self.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True,
-                                           file_types=(f"照片 ({exts})",))
+                                           file_types=(f"{t('app.photo_filter')} ({exts})",))
         return list(r) if r else []
 
 
@@ -118,8 +119,9 @@ def main() -> None:
     window.events.loaded += lambda: print(f"視窗載入：{window.get_current_url()}")
 
     try:
-        webview.start(localization={"global.quitConfirmation": "辨識還沒跑完，確定要結束嗎？",
-                                    "global.quit": "結束", "global.cancel": "取消"})
+        # 結束確認的文字：用啟動時的介面語言（pywebview 只在啟動時讀一次）
+        webview.start(localization={"global.quitConfirmation": t("app.quit_confirm"),
+                                    "global.quit": t("app.quit"), "global.cancel": t("ui.cancel")})
     finally:
         if httpd is not None:
             httpd.shutdown()

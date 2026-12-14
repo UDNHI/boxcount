@@ -33,6 +33,7 @@ import numpy as np
 from PIL import Image
 
 from .data import load_dex, load_species
+from .i18n import get_lang, name_field, strings, t
 from .refs import load_refs
 from .workspace import Save
 
@@ -93,22 +94,25 @@ def render_report(title, region, nat_max, regional, final, by_key, base_ref, spe
             k = "" if r["result"] == "empty" else use(by_key[r["result"]])
             cells[int(r["row"]) * C + int(r["col"])] = [k, r["unsure"]]
         boxes.append({"photo": ph, "rows": R, "cols": C, "cells": cells})
-    data = {"title": title, "region": region, "natMax": nat_max,
-            "names": {no: [species[no]["name_zh"], species[no]["name_ja"], species[no]["name_en"]]
-                      for no in range(1, nat_max + 1)},
+    lang = get_lang()
+    # 名字：[目前語言, 其他兩種]（搜尋三種都比對）
+    order = [name_field(lang)] + [f for f in ("name_zh", "name_ja", "name_en") if f != name_field(lang)]
+    data = {"title": title, "region": region, "natMax": nat_max, "lang": lang, "t": strings(("rep.",)),
+            "names": {no: [species[no][f] for f in order] for no in range(1, nat_max + 1)},
             "regional": [[d, no] for d, no in regional], "base": base, "keys": keys, "icons": icons,
             "boxes": boxes, "stats": stats}
     js = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     with open(REPORT_TEMPLATE, encoding="utf-8") as f:
         tpl = f.read()
-    return tpl.replace("__TITLE__", html.escape(title)).replace("__DATA__", js)
+    return (tpl.replace("__TITLE__", html.escape(title)).replace("__LANG__", lang)
+            .replace("__DATA__", js))
 
 
 def summarize(save: Save):
     out_dir = save.out
     prof = save.profile
     nat_max = prof["national_max"]
-    region = prof["regional_dex"]["name"]
+    region = save.region_name
     refs = load_refs(save.icon_dir)
     by_key = {r.key: r for r in refs}
     for r in refs:                       # 別名（例如 649-burn → 649）也能用在 overrides
@@ -136,9 +140,9 @@ def summarize(save: Save):
         final.append({"photo": c["photo"], "row": c["row"], "col": c["col"], "result": res,
                       "source": src, "unsure": int(unsure and src == "auto")})
     for k in set(overrides) - seen_keys:
-        print(f"⚠️ overrides.csv 有一筆對不到任何格子：{k}")
+        print(t("sum.unmatched", k=k))
     for k, v in bad_over:
-        print(f"⚠️ overrides.csv 的鍵名不認得：{k} → {v}（請用圖示檔名，如 25、201-b、521-female、egg）")
+        print(t("sum.bad_key", k=k, v=v))
 
     with open(os.path.join(out_dir, "final_cells.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(final[0]))
@@ -198,7 +202,7 @@ def summarize(save: Save):
     n_confirmed = sum(r["source"] != "auto" for r in final)
     with open(os.path.join(out_dir, "report.html"), "w", encoding="utf-8") as f:
         f.write(render_report(
-            title=f"{save.name}（{prof['name']}）箱子統計", region=region, nat_max=nat_max, regional=regional,
+            title=t("rep.title", save=save.name, game=save.game_name), region=region, nat_max=nat_max, regional=regional,
             final=final, by_key=by_key, base_ref=base_ref, species=species,
             stats={"cells": len(final), "confirmed": n_confirmed, "unsure": n_unsure}))
     stats = {"photos": len(photos), "cells": len(final), "pokemon": len(occupied) - eggs, "eggs": eggs,
@@ -207,7 +211,8 @@ def summarize(save: Save):
              "unsure": n_unsure, "confirmed": sum(r["source"] != "auto" for r in final)}
     with open(os.path.join(out_dir, "summary.json"), "w", encoding="utf-8") as f:
         json.dump(stats, f, ensure_ascii=False)
-    print(f"寶可夢 {len(occupied) - eggs} 隻、蛋 {eggs}、{len(sp_count)} 種；{region} {have_reg}/{len(regional)}、全國 {have_nat}/{nat_max}；待確認 {n_unsure} 格")
+    print(t("sum.line", pokemon=len(occupied) - eggs, eggs=eggs, species=len(sp_count), region=region,
+            rh=have_reg, rt=len(regional), nh=have_nat, nt=nat_max, unsure=n_unsure))
     print(f"→ {os.path.join(out_dir, 'report.html')}")
     return stats
 

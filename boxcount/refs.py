@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image
 
 from .workspace import SetupError
+from .i18n import t
 
 ALPHA_THRESHOLD = 128
 
@@ -81,8 +82,7 @@ def load_refs(icon_dir: str, national_max: int | None = None) -> list[Ref]:
                                                 if k[0].isdigit()}
         missing = [n for n in range(1, national_max + 1) if n not in have]
         if len(missing) > national_max // 10:
-            raise SetupError(f"{icon_dir} 只找到 {national_max - len(missing)}/{national_max} 種圖示；"
-                             f"資料夾應該是 1.png～{national_max}.png（見 README「準備素材」）")
+            raise SetupError(t("refs.too_few", dir=icon_dir, found=national_max - len(missing), total=national_max))
         if missing:
-            print(f"⚠️ 缺 {len(missing)} 種圖示（這些種類認不出來）：{missing[:20]}")
+            print(t("refs.missing", n=len(missing), nos=missing[:20]))
     return refs

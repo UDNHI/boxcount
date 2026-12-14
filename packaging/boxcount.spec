@@ -11,7 +11,7 @@ ICON = os.environ.get("BOXCOUNT_ICON")
 
 a = Analysis(
     [os.path.join(HERE, "boxcount_app.py")],
-    datas=collect_data_files("boxcount"),          # games/*.json、static/*
+    datas=collect_data_files("boxcount"),          # games/*.json、static/*、pokeapi/*、locales/*
     hiddenimports=["pillow_heif"],
     excludes=["matplotlib", "IPython", "pytest", "setuptools", "pip"],
 )

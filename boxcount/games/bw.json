@@ -1,9 +1,9 @@
 {
   "id": "bw",
-  "name": "Black / White",
+  "name": {"zh-Hant": "Black / White", "en": "Black / White", "ja": "ブラック・ホワイト"},
   "icons": "gen5",
   "national_max": 649,
-  "regional_dex": {"pokedex": "original-unova", "name": "合眾"},
+  "regional_dex": {"pokedex": "original-unova", "name": {"zh-Hant": "合眾", "en": "Unova", "ja": "イッシュ"}},
   "grid": {"origin_x": 11, "origin_y": 30, "pitch_x": 24, "pitch_y": 24, "cols": 6, "rows": 5,
            "verified": false},
   "register": {"exclude": [[10, 36, 162, 165], [33, 12, 141, 35]], "border": 3, "min_cc": 0.8},

@@ -27,6 +27,7 @@ import numpy as np
 from PIL import Image
 
 from .data import load_species
+from .i18n import get_lang, name_field, strings, t
 from .refs import load_refs
 from .workspace import Save
 LABEL_FIELDS = ["photo", "row", "col", "label", "status", "predicted"]
@@ -65,16 +66,18 @@ def build_data(save: Save) -> dict:
     out_dir = save.out
     refs = load_refs(save.icon_dir)
     species = load_species()
+    lang = get_lang()
+    # 主要顯示目前語言的名字，下面小字顯示另一種（中→日、日→英、英→日）；搜尋三種都比對
+    main_f = name_field(lang)
+    alt_f = {"name_zh": "name_ja", "name_ja": "name_en", "name_en": "name_ja"}[main_f]
+    egg = {"name_zh": "蛋", "name_ja": "タマゴ", "name_en": "Egg"}
     ref_list = []
     for r in refs:
-        if r.is_egg:
-            zh, ja, en = "蛋", "タマゴ", "Egg"
-        else:
-            s = species[r.national_no]
-            zh, ja, en = s["name_zh"], s["name_ja"], s["name_en"]
+        s = egg if r.is_egg else species[r.national_no]
         icon = Image.fromarray(np.dstack([r.rgb, r.mask * 255]).astype(np.uint8), "RGBA")
         ref_list.append({"key": r.key, "no": r.national_no, "form": r.form, "female": r.female,
-                         "zh": zh, "ja": ja, "en": en, "icon": _b64(icon)})
+                         "name": s[main_f], "alt": s[alt_f],
+                         "names": [s["name_zh"], s["name_ja"], s["name_en"]], "icon": _b64(icon)})
 
     boxes: dict[str, list] = {}
     with open(os.path.join(out_dir, "cells.csv"), encoding="utf-8") as f:
@@ -87,15 +90,15 @@ def build_data(save: Save) -> dict:
                 "row": int(c["row"]), "col": int(c["col"]), "crop": crop, "pred": pred,
                 "top": [c[f"top{k}"] for k in (1, 2, 3) if c.get(f"top{k}")],
                 "flag": flagged,
-                "info": f'顏色差異 {c.get("novelty")}　比對 {c.get("ncc1")}　z {c.get("z", "")}　差距 {c.get("margin")}',
+                "info": t("rev.info", novelty=c.get("novelty"), ncc=c.get("ncc1"), z=c.get("z", ""), margin=c.get("margin")),
             })
     mtime = os.path.getmtime(save.labels) if os.path.exists(save.labels) else 0
     return {"refs": ref_list, "boxes": [{"photo": p, "cells": cs} for p, cs in boxes.items()],
             "labels": load_labels(save.labels), "labelsMtime": mtime * 1000, "dataset": save.dir,
-            "title": save.name}
+            "title": save.name, "lang": lang, "t": strings(("rev.",))}
 
 
-PAGE = r"""<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><title>逐格確認</title><style>
+PAGE = r"""<!DOCTYPE html><html lang="__LANG__"><head><meta charset="utf-8"><title>__TITLE__</title><style>
 :root{--ok:#2e7d32;--fix:#1565c0;--uns:#888;--flag:#e0a800}
 body{font-family:-apple-system,"PingFang TC",sans-serif;margin:0;color:#222;background:#f5f5f5}
 header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #ddd;padding:10px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
@@ -123,17 +126,22 @@ body.panel-open main{padding-right:380px}
 #modal .mrow{display:flex;flex-direction:column;gap:8px;margin-top:12px} #modal .mrow button{padding:8px 12px}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#333;color:#fff;padding:8px 16px;border-radius:6px;display:none;z-index:20}
 </style></head><body>
-<header>__HOME__<h1>逐格確認</h1><span id="prog"></span><span style="flex:1"></span>
-<button id="onlyFlag">只看待確認</button><button id="save" class="primary">儲存</button></header>
+<header>__HOME__<h1>__TITLE__</h1><span id="prog"></span><span style="flex:1"></span>
+<button id="onlyFlag"></button><button id="save" class="primary"></button></header>
 <main>
-<p class="help">請對照<b>遊戲畫面</b>確認每一格。點格子開啟修正面板：選正確的寶可夢、標成空格，或標「不確定」（評分時排除）。
-每箱右邊的「其餘皆正確」會把該箱<b>還沒確認</b>的格子全部標為正確，請先看過整箱再按。進度會自動存在瀏覽器裡。<br>
-<span class="legend"><span>未確認</span><span style="border-color:var(--flag);background:#fff8e1">程式沒把握</span><span style="border-color:var(--ok);background:#f1f8f1">✓ 已確認正確</span><span style="border-color:var(--fix);background:#e8f1fc">✎ 已修正</span><span style="border-style:dashed;background:#eee">? 不確定</span></span>
-面板快捷鍵：<kbd>Enter</kbd> 正確　<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 選候選　<kbd>0</kbd> 空格　<kbd>?</kbd> 不確定　<kbd>Esc</kbd> 關閉　<kbd>→</kbd> 下一格</p>
+<p class="help"><span id="helptext"></span><br>
+<span class="legend"><span data-t="rev.lg_none"></span><span style="border-color:var(--flag);background:#fff8e1" data-t="rev.lg_flag"></span><span style="border-color:var(--ok);background:#f1f8f1" data-t="rev.lg_ok"></span><span style="border-color:var(--fix);background:#e8f1fc" data-t="rev.lg_fix"></span><span style="border-style:dashed;background:#eee" data-t="rev.lg_uns"></span></span>
+<span id="keys"></span></p>
 <div id="boxes"></div></main>
 <div id="panel"></div><div id="toast"></div><div id="modal"></div>
 <script>
 const D = __DATA__;
+const T = (k, p = {}) => (D.t[p.n === 1 && D.t[k + '_one'] ? k + '_one' : k] ?? k).replace(/\{(\w+)\}/g, (m, x) => p[x] ?? m);
+document.querySelectorAll('[data-t]').forEach(el => { el.textContent = T(el.dataset.t); });
+document.getElementById('helptext').innerHTML = T('rev.help');
+document.getElementById('keys').innerHTML = T('rev.keys');
+document.getElementById('onlyFlag').textContent = T('rev.only_flag');
+document.getElementById('save').textContent = T('rev.save');
 const SERVED = location.protocol.startsWith('http');
 const LSKEY = 'boxcount-labels:' + D.dataset;
 const REF = Object.fromEntries(D.refs.map(r => [r.key, r]));
@@ -143,10 +151,10 @@ let dirty = false, onlyFlag = false, cur = null;
 const K = (p, c) => `${p}|${c.row}|${c.col}`;
 const esc = s => String(s).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
 function nameOf(key) {
-  if (key === 'empty') return '（空格）';
+  if (key === 'empty') return T('rev.empty');
   const r = REF[key]; if (!r) return key;
-  const f = (r.form ? `（${r.form}）` : '') + (r.female ? '♀' : '');
-  return (r.no ? `#${r.no} ` : '') + r.zh + f;
+  const f = (r.form ? ` (${r.form})` : '') + (r.female ? '♀' : '');
+  return (r.no ? `#${r.no} ` : '') + r.name + f;
 }
 function persist() { dirty = true; localStorage.setItem(LSKEY, JSON.stringify({ts: Date.now(), labels: L})); progress(); }
 function state(p, c) {
@@ -158,7 +166,7 @@ function state(p, c) {
 function cellHTML(p, c) {
   const s = state(p, c), r = REF[s.key];
   const ic = r ? `<img class="ic" src="${r.icon}">` : '';
-  return `<span class="badge">${s.badge}</span><img class="crop" src="${c.crop}">${ic}<div class="nm">${esc(nameOf(s.key))}${r ? `<br><small>${esc(r.ja)}</small>` : ''}</div>`;
+  return `<span class="badge">${s.badge}</span><img class="crop" src="${c.crop}">${ic}<div class="nm">${esc(nameOf(s.key))}${r ? `<br><small>${esc(r.alt)}</small>` : ''}</div>`;
 }
 function render() {
   const out = [];
@@ -177,7 +185,7 @@ function render() {
       trs += '</tr>';
     }
     const done = b.cells.filter(c => L[K(b.photo, c)]).length;
-    out.push(`<h2>${esc(b.photo)} <small>${done}/${b.cells.length} 已確認</small><button data-all="${bi}">其餘皆正確</button></h2><table>${trs}</table>`);
+    out.push(`<h2>${esc(b.photo)} <small>${esc(T('rev.box_done', {done, n: b.cells.length}))}</small><button data-all="${bi}">${esc(T('rev.all_ok'))}</button></h2><table>${trs}</table>`);
   });
   document.getElementById('boxes').innerHTML = out.join('');
   progress();
@@ -185,7 +193,7 @@ function render() {
 function progress() {
   let n = 0, done = 0, fix = 0, uns = 0;
   D.boxes.forEach(b => b.cells.forEach(c => { n++; const l = L[K(b.photo, c)]; if (l) { done++; if (l.status === 'unsure') uns++; else if (l.label !== c.pred) fix++; } }));
-  document.getElementById('prog').textContent = `已確認 ${done} / ${n} 格　修正 ${fix}　不確定 ${uns}` + (dirty ? '　（未儲存）' : '');
+  document.getElementById('prog').textContent = T('rev.progress', {done, n, fix, uns}) + (dirty ? T('rev.unsaved') : '');
 }
 function setLabel(bi, c, label, status) {
   L[K(D.boxes[bi].photo, c)] = {label, status}; persist();
@@ -194,7 +202,7 @@ function setLabel(bi, c, label, status) {
   td.className = s.cls + (s.key === 'empty' ? ' emptyc' : ''); td.innerHTML = cellHTML(D.boxes[bi].photo, c);
   td.style.opacity = '';
   const h = td.closest('table').previousElementSibling.querySelector('small');
-  const b = D.boxes[bi]; h.textContent = `${b.cells.filter(x => L[K(b.photo, x)]).length}/${b.cells.length} 已確認`;
+  const b = D.boxes[bi]; h.textContent = T('rev.box_done', {done: b.cells.filter(x => L[K(b.photo, x)]).length, n: b.cells.length});
 }
 function next() {
   if (!cur) return; const {bi, c} = cur; let r = c.row, col = c.col + 1;
@@ -205,16 +213,16 @@ function next() {
 function choose(label, status = 'confirmed') { setLabel(cur.bi, cur.c, label, status); next(); }
 function open(bi, c) {
   cur = {bi, c}; const p = D.boxes[bi].photo, s = state(p, c);
-  const cands = [...new Set(c.top)].map((k, i) => `<button class="cand" data-k="${k}"><kbd>${i + 1}</kbd><img src="${REF[k].icon}">${esc(nameOf(k))}<small>${esc(REF[k].ja)}</small></button>`).join('');
+  const cands = [...new Set(c.top)].map((k, i) => `<button class="cand" data-k="${k}"><kbd>${i + 1}</kbd><img src="${REF[k].icon}">${esc(nameOf(k))}<small>${esc(REF[k].alt)}</small></button>`).join('');
   const P = document.getElementById('panel');
-  P.innerHTML = `<div><b>${esc(p)}</b>　第 ${c.row + 1} 列第 ${c.col + 1} 格 <button style="float:right" id="x">✕</button></div>
+  P.innerHTML = `<div><b>${esc(p)}</b>　${esc(T('rev.pos', {r: c.row + 1, c: c.col + 1}))} <button style="float:right" id="x">✕</button></div>
     <img class="crop" src="${c.crop}">
-    <div>程式判斷：<b>${esc(nameOf(c.pred))}</b>${c.flag ? '　<span style="color:#b58900">（沒把握）</span>' : ''}</div>
-    <div class="row"><button class="primary" id="okb"><kbd>Enter</kbd> 程式判斷正確</button></div>
-    <div style="margin-top:8px">候選：</div><div class="row">${cands}</div>
-    <div class="row"><button id="emp"><kbd>0</kbd> 空格</button><button id="uns"><kbd>?</kbd> 不確定</button><button id="clr">清除確認</button></div>
-    <div style="margin-top:8px">都不是？搜尋（中／日／英文名或編號）：</div><input id="q" placeholder="例如 皮卡丘、ピカチュウ、25">
-    <div id="res"></div><div class="info">${esc(c.info)}　目前：${esc(nameOf(s.key))}</div>`;
+    <div>${esc(T('rev.pred'))}<b>${esc(nameOf(c.pred))}</b>${c.flag ? `<span style="color:#b58900">${esc(T('rev.not_sure'))}</span>` : ''}</div>
+    <div class="row"><button class="primary" id="okb"><kbd>Enter</kbd> ${esc(T('rev.ok'))}</button></div>
+    <div style="margin-top:8px">${esc(T('rev.cands'))}</div><div class="row">${cands}</div>
+    <div class="row"><button id="emp"><kbd>0</kbd> ${esc(T('rev.mark_empty'))}</button><button id="uns"><kbd>?</kbd> ${esc(T('rev.mark_unsure'))}</button><button id="clr">${esc(T('rev.clear'))}</button></div>
+    <div style="margin-top:8px">${esc(T('rev.search'))}</div><input id="q" placeholder="${esc(T('rev.search_ph'))}">
+    <div id="res"></div><div class="info">${esc(c.info)}　${esc(T('rev.current'))}${esc(nameOf(s.key))}</div>`;
   P.style.display = 'block'; document.body.classList.add('panel-open');
   P.querySelector('#x').onclick = closePanel;
   P.querySelector('#okb').onclick = () => choose(c.pred);
@@ -225,8 +233,8 @@ function open(bi, c) {
   const q = P.querySelector('#q'), res = P.querySelector('#res');
   q.oninput = () => {
     const t = q.value.trim().toLowerCase(); if (!t) { res.innerHTML = ''; return; }
-    const hits = D.refs.filter(r => String(r.no) === t || r.key.toLowerCase() === t || r.zh.includes(t) || r.ja.includes(t) || r.en.toLowerCase().includes(t) || r.key.toLowerCase().startsWith(t + '-')).slice(0, 40);
-    res.innerHTML = hits.map(r => `<button class="cand" data-k="${r.key}"><img src="${r.icon}">${esc(nameOf(r.key))}<small>${esc(r.ja)}</small></button>`).join('') || '<small>找不到</small>';
+    const hits = D.refs.filter(r => String(r.no) === t || r.key.toLowerCase() === t || r.names.some(x => x.toLowerCase().includes(t)) || r.key.toLowerCase().startsWith(t + '-')).slice(0, 40);
+    res.innerHTML = hits.map(r => `<button class="cand" data-k="${r.key}"><img src="${r.icon}">${esc(nameOf(r.key))}<small>${esc(r.alt)}</small></button>`).join('') || `<small>${esc(T('rev.not_found'))}</small>`;
     res.querySelectorAll('.cand').forEach(b => b.onclick = () => choose(b.dataset.k));
   };
   document.querySelectorAll('td.cur').forEach(t => t.classList.remove('cur'));
@@ -249,7 +257,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowRight') next();
   else if (e.key === 'Escape') closePanel();
 });
-document.getElementById('onlyFlag').onclick = e => { onlyFlag = !onlyFlag; e.target.textContent = onlyFlag ? '顯示全部' : '只看待確認'; render(); };
+document.getElementById('onlyFlag').onclick = e => { onlyFlag = !onlyFlag; e.target.textContent = T(onlyFlag ? 'rev.show_all' : 'rev.only_flag'); render(); };
 function rows() {
   const out = []; D.boxes.forEach(b => b.cells.forEach(c => { const l = L[K(b.photo, c)]; if (l) out.push({photo: b.photo, row: c.row, col: c.col, label: l.label, status: l.status, predicted: c.pred}); })); return out;
 }
@@ -262,12 +270,12 @@ document.getElementById('save').onclick = () => {
   if (!left.length) return doSave();
   const flagged = left.filter(([b, c]) => c.flag).length;
   const M = document.getElementById('modal');
-  M.innerHTML = `<div class="box"><h3>還有 ${left.length} 格沒確認</h3>
-    <p>只有確認過的格子會被記下來；沒確認的格子不會算進正確率，報表也會用程式的判斷。</p>
-    ${flagged ? `<p class="warnp">其中 ${flagged} 格是程式沒把握的（黃框），建議先看過再標。</p>` : ''}
-    <p>如果這些格子你都對照過、程式都判斷對了，可以一次把它們標成「程式判斷正確」。</p>
-    <div class="mrow"><button class="primary" id="m-all">把 ${left.length} 格標成正確並儲存</button>
-    <button id="m-some">只儲存已確認的 ${rows().length} 格</button><button id="m-cancel">取消，繼續確認</button></div></div>`;
+  M.innerHTML = `<div class="box"><h3>${esc(T('rev.m_title', {n: left.length}))}</h3>
+    <p>${esc(T('rev.m_p1'))}</p>
+    ${flagged ? `<p class="warnp">${esc(T('rev.m_flag', {n: flagged}))}</p>` : ''}
+    <p>${esc(T('rev.m_p2'))}</p>
+    <div class="mrow"><button class="primary" id="m-all">${esc(T('rev.m_all', {n: left.length}))}</button>
+    <button id="m-some">${esc(T('rev.m_some', {n: rows().length}))}</button><button id="m-cancel">${esc(T('rev.m_cancel'))}</button></div></div>`;
   M.style.display = 'flex';
   const close = () => { M.style.display = 'none'; };
   M.querySelector('#m-cancel').onclick = close;
@@ -282,12 +290,12 @@ async function doSave() {
   const data = rows();
   if (SERVED) {
     const r = await fetch('save', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Boxcount': '1'}, body: JSON.stringify(data)});
-    const j = await r.json(); if (r.ok) { dirty = false; progress(); toast(`已儲存（${j.saved} 格）`); } else toast('儲存失敗：' + (j.error || r.status));
+    const j = await r.json(); if (r.ok) { dirty = false; progress(); toast(T('rev.saved', {n: j.saved})); } else toast(T('rev.save_failed', {err: j.error || r.status}));
   } else {
     const head = 'photo,row,col,label,status,predicted\n';
     const csv = head + data.map(r => [r.photo, r.row, r.col, r.label, r.status, r.predicted].join(',')).join('\n') + '\n';
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'})); a.download = 'labels.csv'; a.click();
-    dirty = false; progress(); toast('已下載 labels.csv，請放到存檔資料夾');
+    dirty = false; progress(); toast(T('rev.downloaded'));
   }
 }
 window.addEventListener('beforeunload', e => { if (dirty && SERVED) { e.preventDefault(); e.returnValue = ''; } });
@@ -297,10 +305,9 @@ render();
 
 def render_page(save: Save, home: str | None = None) -> str:
     data = json.dumps(build_data(save), ensure_ascii=False).replace("</", "<\\/")
-    t = html.escape(f"逐格確認：{save.name}")
-    return (PAGE.replace("__DATA__", data).replace("<title>逐格確認</title>", f"<title>{t}</title>")
-            .replace("<h1>逐格確認</h1>", f"<h1>{t}</h1>")
-            .replace("__HOME__", f'<a href="{home}" style="margin-right:8px">← 回卡帶</a>' if home else ""))
+    title = html.escape(t("rev.title", name=save.name))
+    return (PAGE.replace("__DATA__", data).replace("__TITLE__", title).replace("__LANG__", get_lang())
+            .replace("__HOME__", f'<a href="{home}" style="margin-right:8px">{html.escape(t("rev.back"))}</a>' if home else ""))
 
 
 def apply_labels(save: Save, rows: list[dict]) -> dict:
@@ -310,9 +317,9 @@ def apply_labels(save: Save, rows: list[dict]) -> dict:
         cells = {(c["photo"], int(c["row"]), int(c["col"])) for c in csv.DictReader(f)}
     for r in rows:
         if (r["photo"], int(r["row"]), int(r["col"])) not in cells:
-            raise ValueError(f"未知的格子 {r['photo']} r{r['row']}c{r['col']}")
+            raise ValueError(t("rev.bad_cell", photo=r["photo"], row=r["row"], col=r["col"]))
         if r["label"] not in valid_keys or r["status"] not in ("confirmed", "unsure"):
-            raise ValueError(f"不合法的標記 {r['label']} / {r['status']}")
+            raise ValueError(t("rev.bad_label", label=r["label"], status=r["status"]))
     # 合併：保留 labels.csv 中不屬於這次辨識結果的列（例如已刪除的照片）
     old = load_labels(save.labels)
     keep = [{"photo": k.split("|")[0], "row": k.split("|")[1], "col": k.split("|")[2], **v}
@@ -352,7 +359,7 @@ def serve(save: Save, port: int, open_browser: bool = True):
 
     httpd = ThreadingHTTPServer(("127.0.0.1", port), H)
     url = f"http://127.0.0.1:{port}/"
-    print(f"確認頁：{url}　（按 Ctrl+C 結束）")
+    print(t("rev.cli_url", url=url))
     if open_browser:
         webbrowser.open(url)
     try:
@@ -375,4 +382,4 @@ def main(argv=None):
         path = os.path.join(save.out, "review.html")
         with open(path, "w", encoding="utf-8") as f:
             f.write(render_page(save))
-        print(f"→ {path}（「儲存」會下載 labels.csv）")
+        print(t("rev.cli_static", path=path))

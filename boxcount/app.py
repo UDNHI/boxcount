@@ -24,7 +24,8 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, review
+from . import __version__, i18n, review
+from .i18n import t
 from .refs import load_refs
 from .run import PHOTO_EXT, list_photos, load_photo_status
 from .workspace import Save, SetupError, Workspace, list_games, load_profile
@@ -44,10 +45,15 @@ class Job:
     def __init__(self, kind: str, save_id: str | None, total: int = 0):
         self.kind, self.save_id, self.total = kind, save_id, total
         self.state, self.lines, self.done, self.error = "running", [], 0, None
+        self.phase = None        # "calibrate"／"recognize"：畫面顯示哪一種進度
         self.started = time.time()
 
+    def tick(self):
+        self.done += 1
+
     def to_dict(self):
-        return {"kind": self.kind, "save": self.save_id, "state": self.state, "lines": self.lines[-12:],
+        return {"kind": self.kind, "save": self.save_id, "state": self.state, "phase": self.phase,
+                "lines": self.lines[-12:],
                 "done": self.done, "total": self.total, "error": self.error,
                 "elapsed": round(time.time() - self.started)}
 
@@ -65,8 +71,6 @@ class _Tee(io.TextIOBase):
             line, self.buf = self.buf.split("\n", 1)
             if line.strip():
                 self.job.lines.append(line.strip())
-                if re.search(r"：\d+ 格，", line):      # run.py 每張照片一行
-                    self.job.done += 1
         return len(s)
 
     def flush(self):
@@ -80,18 +84,26 @@ class App:
         self.lock = threading.Lock()
         self._refs_cache: dict = {}
         self.native = False      # App 視窗（launcher）裡執行：可以從本機路徑複製檔案
+        lang = self.ws.config.get("ui", {}).get("lang")
+        i18n.set_lang(lang if lang in i18n.LANGS else i18n.detect())
+
+    def set_language(self, lang: str) -> None:
+        if lang not in i18n.LANGS:
+            raise SetupError(t("app.bad_lang"))
+        self.ws.set_config("ui", "lang", lang)
+        i18n.set_lang(lang)
 
     # ── 狀態 ──
     def setup_state(self) -> dict:
-        icons_ok, icons_msg = False, "還沒有參考圖示"
+        icons_ok, icons_msg, icons_error = False, t("app.no_icons"), False
         try:
             d = self.ws.icon_dir("gen5")
             refs = self.refs(d)
-            icons_ok, icons_msg = True, f"{len(refs)} 個圖示（{d}）"
+            icons_ok, icons_msg = True, t("app.icons_count", n=len(refs), dir=d)
         except SetupError as e:
             if self.ws.config.get("icons", {}).get("gen5"):
-                icons_msg = str(e)
-        return {"icons": icons_ok, "icons_msg": icons_msg}
+                icons_msg, icons_error = str(e), True
+        return {"icons": icons_ok, "icons_msg": icons_msg, "icons_error": icons_error}
 
     def refs(self, icon_dir: str):
         key = (icon_dir, os.path.getmtime(icon_dir))
@@ -101,7 +113,7 @@ class App:
 
     def save(self, sid: str) -> Save:
         if not NAME_RE.match(sid) or sid in (".", ".."):
-            raise SetupError("不合法的卡帶名稱")
+            raise SetupError(t("app.bad_save_name"))
         d = os.path.join(self.ws.saves_dir, sid)
         return Save.open(d)
 
@@ -121,7 +133,7 @@ class App:
                 done_photos = {r["photo"] for r in csv.DictReader(f)}
         status = load_photo_status(s) if cells_t else {}
         manual = self.manual_corners(s)
-        return {"id": sid, "name": s.name, "game": s.game, "game_name": s.profile["name"],
+        return {"id": sid, "name": s.name, "game": s.game, "game_name": s.game_name, "region": s.region_name,
                 "status": {n: {"ok": v.get("ok", True), "manual": n in manual}
                            for n, v in status.items() if n in done_photos},
                 "calibrated": s.calibrated, "photos": photos, "summary": summ,
@@ -161,20 +173,20 @@ class App:
     def start(self, kind: str, save_id: str | None, fn, total: int = 0) -> Job:
         with self.lock:
             if self.job and self.job.state == "running":
-                raise SetupError("還有工作在跑，請等它結束")
+                raise SetupError(t("app.busy"))
             job = self.job = Job(kind, save_id, total)
 
         def runner():
             real = sys.stdout
             sys.stdout = _Tee(job, real)
             try:
-                fn()
+                fn(job)
                 job.state = "done"
             except SetupError as e:
                 job.state, job.error = "error", str(e)
             except Exception as e:   # noqa: BLE001
                 traceback.print_exc(file=real)
-                job.state, job.error = "error", f"程式錯誤：{e}"
+                job.state, job.error = "error", t("app.internal_error", e=e)
             finally:
                 sys.stdout = real
         threading.Thread(target=runner, daemon=True).start()
@@ -186,15 +198,17 @@ class App:
         from .summarize import summarize
         n = len(list_photos(s.photos))
         if n == 0:
-            raise SetupError("還沒有照片")
+            raise SetupError(t("app.no_photos"))
         need_cal = recalibrate or not s.calibrated
 
-        def fn():
+        def fn(job: Job):
             if need_cal:
-                print(f"校正 {s.profile['name']}（這個遊戲第一次用，約 1～2 分鐘）")
+                job.phase = "calibrate"
+                print(t("app.calibrating", game=s.game_name))
                 calibrate(s)
-            print("辨識中")
-            run(s)
+            job.phase = "recognize"
+            print(t("app.recognizing"))
+            run(s, on_photo=job.tick)
             summarize(s)
         return self.start("process", os.path.basename(s.dir), fn, total=n)
 
@@ -210,7 +224,7 @@ class App:
         name = os.path.basename(name)
         p = os.path.join(s.photos, name)
         if not name.lower().endswith(PHOTO_EXT) or not os.path.isfile(p):
-            raise SetupError(f"找不到照片：{name}")
+            raise SetupError(t("app.photo_not_found", name=name))
         return p
 
     def preview(self, s: Save, name: str) -> str:
@@ -224,7 +238,7 @@ class App:
         if not os.path.exists(jpg) or os.path.getmtime(jpg) < os.path.getmtime(p):
             img = load_image(p, s.out)
             if img is None:
-                raise SetupError(f"讀不到 {name}")
+                raise SetupError(t("app.cannot_read", name=name))
             f = min(1.0, PREVIEW_W / img.shape[1])
             small = cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
             cv2.imwrite(jpg, small, [cv2.IMWRITE_JPEG_QUALITY, 88])
@@ -246,7 +260,7 @@ class App:
     def set_corners(self, s: Save, name: str, corners) -> Job | None:
         self.photo_path(s, name)
         if self.job and self.job.state == "running":
-            raise SetupError("還有工作在跑，請等它結束")
+            raise SetupError(t("app.busy"))
         cur = self.manual_corners(s)
         if corners is None:
             cur.pop(name, None)
@@ -256,14 +270,14 @@ class App:
             try:
                 pts = [[float(x), float(y)] for x, y in corners]
             except (TypeError, ValueError):
-                raise SetupError("四角座標格式不對")
+                raise SetupError(t("app.corners_format"))
             if len(pts) != 4 or not all(-0.1 * W <= x <= 1.1 * W and -0.1 * H <= y <= 1.1 * H for x, y in pts):
-                raise SetupError("四角座標超出照片範圍")
+                raise SetupError(t("app.corners_range"))
             import cv2
             import numpy as np
             if not cv2.isContourConvex(np.float32(pts).reshape(-1, 1, 2)) or \
                     cv2.contourArea(np.float32(pts)) < 0.02 * W * H:
-                raise SetupError("四個點要圍成一個四邊形（不能交叉，也不能太小）")
+                raise SetupError(t("app.corners_shape"))
             cur[name] = [[round(x, 1), round(y, 1)] for x, y in pts]
         if cur:
             with open(s.corners, "w", encoding="utf-8") as f:
@@ -275,9 +289,10 @@ class App:
         from .run import run
         from .summarize import summarize
 
-        def fn():
-            print("辨識中")
-            run(s, only=[name])
+        def fn(job: Job):
+            job.phase = "recognize"
+            print(t("app.recognizing"))
+            run(s, only=[name], on_photo=job.tick)
             summarize(s)
         return self.start("process", os.path.basename(s.dir), fn, total=1)
 
@@ -318,7 +333,7 @@ class App:
         up = self.ws.path(ICON_UPLOAD)
         best = self._find_icon_set(up)
         if best is None:
-            raise SetupError("在選的資料夾裡找不到第五世代圖示（需要 1.png～649.png、每張 32×32）")
+            raise SetupError(t("app.no_icon_set"))
         r = self._install_icons(best[1], move=True)
         shutil.rmtree(up, ignore_errors=True)
         return {**r, "species": best[0]}
@@ -326,10 +341,10 @@ class App:
     def icons_from_path(self, path: str) -> dict:
         """App 用系統開檔視窗選的資料夾：直接從原處複製（原資料夾不動）。"""
         if not path or not os.path.isdir(path):
-            raise SetupError("找不到這個資料夾")
+            raise SetupError(t("app.no_folder"))
         best = self._find_icon_set(path)
         if best is None:
-            raise SetupError("在選的資料夾裡找不到第五世代圖示（需要 1.png～649.png、每張 32×32）")
+            raise SetupError(t("app.no_icon_set"))
         return {**self._install_icons(best[1], move=False), "species": best[0]}
 
     def photos_from_paths(self, s: Save, paths: list) -> dict:
@@ -350,11 +365,11 @@ class App:
         p = self.photo_path(s, name)
         name = os.path.basename(p)
         if self.job and self.job.state == "running":
-            raise SetupError("還有工作在跑，請等它結束")
+            raise SetupError(t("app.busy"))
         # 照片資料夾若是連到別處（例如指到使用者原本的照片），移走就會動到原始照片：不做
         if os.path.islink(s.photos) or os.path.islink(p) or \
                 not os.path.realpath(p).startswith(os.path.realpath(s.dir) + os.sep):
-            raise SetupError("這片卡帶的照片資料夾連到別的地方，為了不動到你的原始照片，請直接到那個資料夾刪")
+            raise SetupError(t("app.linked_photos"))
         where = _trash(p, os.path.join(s.dir, "removed"))
 
         stem = os.path.splitext(name)[0]
@@ -469,7 +484,7 @@ def make_handler(app: App):
                 n = int(self.headers.get("Content-Length", 0))
                 if n > 50 * 1024 * 1024:
                     self.close_connection = True
-                    raise SetupError("檔案太大（上限 50 MB）")
+                    raise SetupError(t("app.too_big"))
                 self._raw = self.rfile.read(n)
             return self._raw
 
@@ -487,10 +502,10 @@ def make_handler(app: App):
 
         def _safe_join(self, base, rel_parts):
             if any(x in ("..", ".", "") for x in rel_parts):
-                raise SetupError("不合法的路徑")
+                raise SetupError(t("app.bad_path"))
             p = os.path.realpath(os.path.join(base, *rel_parts))
             if not p.startswith(os.path.realpath(base) + os.sep):
-                raise SetupError("不合法的路徑")
+                raise SetupError(t("app.bad_path"))
             return p
 
         def handle_errors(fn):
@@ -501,7 +516,7 @@ def make_handler(app: App):
                     self._json({"error": str(e)}, 400)
                 except Exception as e:   # noqa: BLE001
                     traceback.print_exc()
-                    self._json({"error": f"程式錯誤：{e}"}, 500)
+                    self._json({"error": t("app.internal_error", e=e)}, 500)
             return w
 
         @handle_errors
@@ -514,11 +529,15 @@ def make_handler(app: App):
             if p == ["api", "state"]:
                 return self._json({
                     "version": __version__, "workspace": app.ws.root, "setup": app.setup_state(),
-                    "games": [{"id": g, "name": load_profile(g)["name"],
+                    "lang": i18n.get_lang(), "langs": i18n.LANGS,
+                    "games": [{"id": g, "name": i18n.localized(load_profile(g)["name"]),
                                "calibrated": os.path.exists(os.path.join(app.ws.calib_dir(g), "grid.json"))}
                               for g in list_games()],
                     "saves": [app.save_summary(s) for s in app.ws.list_saves()],
                     "job": app.job.to_dict() if app.job else None, "native": app.native})
+            if p == ["api", "i18n"]:
+                return self._json({"lang": i18n.get_lang(), "langs": i18n.LANGS,
+                                   "t": i18n.strings(("ui.", "home.", "setup.", "job.", "save.", "rm.", "lb.", "ed."))})
             if p == ["api", "job"]:
                 return self._json(app.job.to_dict() if app.job else None)
             if p[0] == "api" and len(p) == 5 and p[1] == "saves" and p[3] == "photo":
@@ -530,7 +549,7 @@ def make_handler(app: App):
                 return self._json(d)
             if p[0] == "calib" and len(p) == 3:
                 if p[1] not in list_games():
-                    raise SetupError("不認得的遊戲")
+                    raise SetupError(t("app.unknown_game"))
                 return self._file(os.path.join(app.ws.calib_dir(p[1]), os.path.basename(p[2])))
             if p[0] == "s" and len(p) >= 3:
                 s = app.save(p[1])
@@ -542,16 +561,20 @@ def make_handler(app: App):
                 if p[2] == "report":
                     rp = os.path.join(s.out, "report.html")
                     from .summarize import REPORT_TEMPLATE, summarize
-                    if os.path.isfile(rp) and os.path.exists(os.path.join(s.out, "cells.csv")) and \
-                            os.path.getmtime(rp) < os.path.getmtime(REPORT_TEMPLATE):
-                        with contextlib.redirect_stdout(io.StringIO()):
-                            summarize(s)       # 舊版產生的報表：換成新版頁面（不用重新辨識）
+                    if os.path.isfile(rp) and os.path.exists(os.path.join(s.out, "cells.csv")):
+                        with open(rp, encoding="utf-8") as f:
+                            m = re.search(r'<html lang="([^"]+)"', f.read(400))
+                        if os.path.getmtime(rp) < os.path.getmtime(REPORT_TEMPLATE) or \
+                                not m or m.group(1) != i18n.get_lang():
+                            # 舊版或別的語言產生的報表：重新產生（不用重新辨識）
+                            with contextlib.redirect_stdout(io.StringIO()):
+                                summarize(s)
                     if not os.path.isfile(rp):
                         return self._send(404, b"not found", "text/plain")
                     with open(rp, encoding="utf-8") as f:
                         html = f.read()
                     back = (f'<div style="font:14px -apple-system,sans-serif;padding:10px 16px;background:#f3f4f6;'
-                            f'border-bottom:1px solid #e5e7eb"><a href="/#/s/{urllib.parse.quote(p[1])}">← 回卡帶</a></div>')
+                            f'border-bottom:1px solid #e5e7eb"><a href="/#/s/{urllib.parse.quote(p[1])}">{t("rep.back")}</a></div>')
                     html = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + back, html, count=1)
                     return self._send(200, html.encode(), "text/html; charset=utf-8")
                 if p[2] == "file" and len(p) > 3 and p[3] == "out":
@@ -576,7 +599,7 @@ def make_handler(app: App):
                 s = app.save(p[2])
                 name = os.path.basename(p[4])
                 if not name.lower().endswith(PHOTO_EXT) or not NAME_RE.match(name):
-                    raise SetupError(f"不支援的檔案：{name}（可用 JPG、PNG、HEIC）")
+                    raise SetupError(t("app.bad_file", name=name))
                 os.makedirs(s.photos, exist_ok=True)
                 with open(os.path.join(s.photos, name), "wb") as f:
                     f.write(self._body())
@@ -594,28 +617,31 @@ def make_handler(app: App):
                 return self._json({"ok": True})
             if p == ["api", "setup", "icons", "finish"]:
                 return self._json(app.finish_icons())
+            if p == ["api", "lang"]:
+                app.set_language(json.loads(body or b"{}").get("lang"))
+                return self._json({"lang": i18n.get_lang()})
             if p == ["api", "open-folder"]:
                 from .launcher import open_folder
                 open_folder(app.ws.root)
                 return self._json({"ok": True})
             if p == ["api", "setup", "icons", "from-path"]:
                 if not app.native:
-                    raise SetupError("只有 App 視窗能用")
+                    raise SetupError(t("app.native_only"))
                 return self._json(app.icons_from_path(json.loads(body or b"{}").get("path")))
             if p[0] == "api" and len(p) == 5 and p[1] == "saves" and p[3:] == ["photos", "from-paths"]:
                 if not app.native:
-                    raise SetupError("只有 App 視窗能用")
+                    raise SetupError(t("app.native_only"))
                 return self._json(app.photos_from_paths(app.save(p[2]), json.loads(body or b"{}").get("paths")))
             if p == ["api", "saves"]:
                 req = json.loads(body or b"{}")
                 name = (req.get("name") or "").strip()
                 if not NAME_RE.match(name) or name in (".", ".."):
-                    raise SetupError("名稱不能是空的，也不能有 / \\ : * ? \" < > |")
+                    raise SetupError(t("app.bad_name"))
                 if req.get("game") not in list_games():
-                    raise SetupError("請選遊戲")
+                    raise SetupError(t("app.pick_game"))
                 d = os.path.join(app.ws.saves_dir, name)
                 if os.path.exists(d):
-                    raise SetupError(f"已經有叫「{name}」的卡帶")
+                    raise SetupError(t("app.save_exists", name=name))
                 Save.create(d, req["game"], name)
                 return self._json({"id": name})
             if p[0] == "api" and len(p) == 4 and p[1] == "saves" and p[3] in ("process", "recalibrate"):
@@ -661,7 +687,7 @@ def make_server(ws: Workspace, port: int = 8765) -> tuple[App, "_Server", str]:
         except OSError:
             continue
     else:
-        raise SetupError(f"連接埠 {port}～{port + 19} 都被占用")
+        raise SetupError(t("app.ports_busy", a=port, b=port + 19))
     return app, httpd, f"http://127.0.0.1:{httpd.server_address[1]}/"
 
 
@@ -686,8 +712,8 @@ def ensure_workspace(ws: Workspace) -> None:
 
 def serve(ws: Workspace, port: int = 8765, open_browser: bool = True):
     _, httpd, url = make_server(ws, port)
-    print(f"boxcount {__version__}　工作區：{ws.root}")
-    print(f"在瀏覽器打開：{url}　（關掉這個視窗或按 Ctrl+C 結束）")
+    print(t("app.cli_ws", v=__version__, ws=ws.root))
+    print(t("app.cli_url", url=url))
     if open_browser:
         webbrowser.open(url)
     try:

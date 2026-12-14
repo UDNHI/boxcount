@@ -22,6 +22,8 @@ import os
 import tomllib
 from dataclasses import dataclass, field
 
+from .i18n import localized, t
+
 PKG = os.path.dirname(os.path.abspath(__file__))
 GAMES_DIR = os.path.join(PKG, "games")
 CONFIG_NAME = "boxcount.toml"
@@ -38,7 +40,7 @@ def list_games() -> list[str]:
 def load_profile(game: str) -> dict:
     path = os.path.join(GAMES_DIR, f"{game}.json")
     if not os.path.exists(path):
-        raise SetupError(f"不認得遊戲「{game}」；可用：{', '.join(list_games())}")
+        raise SetupError(t("ws.unknown_game", game=game, games=", ".join(list_games())))
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
@@ -81,7 +83,7 @@ class Workspace:
         """改一個設定值並寫回 boxcount.toml（只支援「區段 → 字串」這種簡單結構）。"""
         self.config.setdefault(section, {})[key] = value
         os.makedirs(self.root, exist_ok=True)
-        lines = ["# boxcount 工作區設定（由程式寫入，也可以手動修改）"]
+        lines = ["# boxcount workspace settings (written by boxcount; you can also edit it by hand)"]
         for sec, kv in self.config.items():
             lines.append(f"\n[{sec}]")
             for k, v in kv.items():
@@ -110,13 +112,12 @@ class Workspace:
     def icon_dir(self, icon_set: str) -> str:
         p = self.config.get("icons", {}).get(icon_set)
         if not self.config:
-            raise SetupError(f"找不到 {CONFIG_NAME}：把 boxcount.example.toml 複製成 {CONFIG_NAME}"
-                             f"（放在 {self.root} 或存檔資料夾的上層），填上圖示資料夾路徑")
+            raise SetupError(t("ws.no_config", cfg=CONFIG_NAME, root=self.root))
         if not p:
-            raise SetupError(f"{CONFIG_NAME} 沒有設定 [icons] {icon_set} 的資料夾（見 README「準備素材」）")
+            raise SetupError(t("ws.no_icons_config", cfg=CONFIG_NAME, icon_set=icon_set))
         p = self.path(p)
         if not os.path.isdir(p):
-            raise SetupError(f"找不到圖示資料夾 {p}")
+            raise SetupError(t("ws.no_icon_dir", p=p))
         return p
 
     def calib_dir(self, game: str) -> str:
@@ -136,7 +137,7 @@ class Save:
         d = os.path.abspath(d)
         p = os.path.join(d, "save.json")
         if not os.path.exists(p):
-            raise SetupError(f"{d} 不是存檔資料夾（沒有 save.json）；先用 boxcount init 建立")
+            raise SetupError(t("ws.not_save", d=d))
         with open(p, encoding="utf-8") as f:
             meta = json.load(f)
         return cls(d, meta["game"], meta.get("name", os.path.basename(d)),
@@ -148,7 +149,7 @@ class Save:
         os.makedirs(os.path.join(d, "photos"), exist_ok=True)
         p = os.path.join(d, "save.json")
         if os.path.exists(p):
-            raise SetupError(f"{p} 已存在")
+            raise SetupError(t("ws.exists", p=p))
         with open(p, "w", encoding="utf-8") as f:
             json.dump({"game": game, "name": name or os.path.basename(os.path.abspath(d))},
                       f, ensure_ascii=False, indent=2)
@@ -159,6 +160,16 @@ class Save:
     labels = property(lambda s: os.path.join(s.dir, "labels.csv"))
     overrides = property(lambda s: os.path.join(s.dir, "overrides.csv"))
     corners = property(lambda s: os.path.join(s.dir, "corners.json"))   # 手動指定的螢幕四角
+
+    @property
+    def game_name(self) -> str:
+        """遊戲名稱（目前的介面語言）。"""
+        return localized(self.profile["name"])
+
+    @property
+    def region_name(self) -> str:
+        """地區圖鑑名稱（目前的介面語言），例如 合眾／Unova／イッシュ。"""
+        return localized(self.profile["regional_dex"]["name"])
 
     @property
     def icon_dir(self) -> str:

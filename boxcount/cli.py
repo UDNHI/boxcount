@@ -18,7 +18,9 @@ import importlib
 import os
 import sys
 
-from .workspace import Save, SetupError, list_games, load_profile
+from . import i18n
+from .i18n import localized
+from .workspace import Save, SetupError, Workspace, list_games, load_profile
 
 MODULES = {"app": "app", "calibrate": "calibrate", "run": "run", "review": "review", "summarize": "summarize",
            "evaluate": "evaluate", "synth": "synth"}
@@ -33,9 +35,9 @@ def cmd_init(argv):
     s = Save.create(a.dir, a.game, a.name)
     print(f"→ {s.dir}：照片放進 {s.photos}/")
     if not s.calibrated:
-        print(f"  {s.profile['name']} 還沒校正過：放好照片（5 張以上、不同箱子）後先跑 boxcount calibrate {a.dir}")
+        print(f"  {s.game_name} 還沒校正過：放好照片（5 張以上、不同箱子）後先跑 boxcount calibrate {a.dir}")
     else:
-        print(f"  {s.profile['name']} 已校正過，放好照片後直接 boxcount run {a.dir}")
+        print(f"  {s.game_name} 已校正過，放好照片後直接 boxcount run {a.dir}")
 
 
 def cmd_data(argv):
@@ -49,7 +51,17 @@ def cmd_data(argv):
 def cmd_games(argv):
     for g in list_games():
         p = load_profile(g)
-        print(f"  {g:6} {p['name']}（地區圖鑑：{p['regional_dex']['pokedex']}）")
+        print(f"  {g:6} {localized(p['name'])}（地區圖鑑：{p['regional_dex']['pokedex']}）")
+
+
+def _set_language():
+    """訊息語言：工作區設定（App 裡選的）優先，否則跟作業系統。"""
+    lang = None
+    try:
+        lang = Workspace.find().config.get("ui", {}).get("lang")
+    except Exception:   # noqa: BLE001
+        pass
+    i18n.set_lang(lang if lang in i18n.LANGS else i18n.detect())
 
 
 def main(argv=None):
@@ -60,6 +72,7 @@ def main(argv=None):
     if not argv or argv[0].startswith("-"):
         argv = ["app", *argv]          # boxcount、boxcount --port 9000 → 瀏覽器介面
     cmd, rest = argv[0], argv[1:]
+    _set_language()
     try:
         if cmd == "init":
             cmd_init(rest)

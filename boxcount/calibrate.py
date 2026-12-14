@@ -25,6 +25,7 @@ from .refs import load_refs
 from .run import list_photos, load_image, normalize_colors
 from .screen import WARP_SCALE, find_screen, load_manual_corners, to_native, warp
 from .workspace import Save, SetupError, cell_origins
+from .i18n import t
 
 PITCH_RANGE = range(20, 33)     # 格子間距搜尋範圍（DS 像素）
 MAX_GRID_PHOTOS = 8
@@ -41,7 +42,7 @@ def _warp_all(save: Save, paths: list[str]) -> tuple[list[str], list[np.ndarray]
         if c is None:
             c = find_screen(img)
         if c is None:
-            print(f"  ! {os.path.basename(p)}：找不到螢幕，略過（可在網頁上手動對位）")
+            print(t("cal.no_screen", name=os.path.basename(p)))
             continue
         names.append(os.path.basename(p))
         warped.append(warp(img, c, WARP_SCALE))
@@ -53,7 +54,7 @@ def build_template(names, warped, reg, tries: int = 3) -> np.ndarray:
     min_cc = reg.get("min_cc", 0.8)
     best = None
     for init in range(min(tries, len(warped))):
-        print(f"  以 {names[init]} 為初始範本")
+        print(t("cal.init", name=names[init]))
         tpl, ccs = register.build_template(warped, reg, init_index=init)
         ok = sum(c >= min_cc for c in ccs)
         if best is None or (ok, np.median(ccs)) > (best[0], np.median(best[2])):
@@ -63,8 +64,8 @@ def build_template(names, warped, reg, tries: int = 3) -> np.ndarray:
     ok, tpl, ccs = best
     for n, c in zip(names, ccs):
         if c < min_cc:
-            print(f"  ! {n}：對位相關係數 {c:.3f} < {min_cc}，這張照片可能拍歪或反光")
-    print(f"  範本完成：{ok}/{len(warped)} 張對位成功")
+            print(t("cal.low_cc", name=n, cc=c, min=min_cc))
+    print(t("cal.tpl_done", ok=ok, n=len(warped)))
     return tpl
 
 
@@ -142,21 +143,21 @@ def calibrate(save: Save, grid_only: bool = False) -> dict:
     g0 = save.profile["grid"]
     paths = list_photos(save.photos)
     if len(paths) < 3:
-        raise SetupError(f"{save.photos} 至少要有 3 張照片（建議 5 張以上、不同箱子）")
+        raise SetupError(t("cal.need_3", dir=save.photos))
     refs = load_refs(save.icon_dir, save.profile["national_max"])   # 先檢查圖示，免得跑一分鐘才出錯
     os.makedirs(save.calib_dir, exist_ok=True)
     t0 = time.time()
-    print(f"1/3 找螢幕、透視校正（{len(paths)} 張）")
+    print(t("cal.step1", n=len(paths)))
     names, warped = _warp_all(save, paths)
 
     if grid_only and os.path.exists(save.template_path):
         tpl = cv2.imread(save.template_path)
-        print(f"2/3 沿用既有 UI 範本 {save.template_path}")
+        print(t("cal.step2_reuse", path=save.template_path))
     else:
-        print("2/3 建立 UI 範本")
+        print(t("cal.step2"))
         tpl = build_template(names, warped, reg)
 
-    print("3/3 搜尋格子座標")
+    print(t("cal.step3"))
     natives = []
     locator = None
     for name, w in zip(names, warped):
@@ -171,10 +172,9 @@ def calibrate(save: Save, grid_only: bool = False) -> dict:
         if cc >= reg.get("min_cc", 0.8):
             natives.append(to_native(a))
         else:
-            print(f"  ! {name}：對位失敗，不用來量格子")
+            print(t("cal.align_failed", name=name))
     if len(natives) < 2:
-        raise SetupError(f"只有 {len(natives)} 張照片對位成功，無法量測格子。請多放幾張不同箱子的照片"
-                         "（建議 5 張以上），拍的時候正面、整個螢幕入鏡、避免反光")
+        raise SetupError(t("cal.too_few", n=len(natives)))
     use = natives[:MAX_GRID_PHOTOS]
     maps = [best_match_map(normalize_colors(cv2.cvtColor(n, cv2.COLOR_BGR2RGB)), refs) for n in use]
     if len(natives) >= 3:        # 張數太少時「照片之間的變化」沒有意義
@@ -183,8 +183,7 @@ def calibrate(save: Save, grid_only: bool = False) -> dict:
     top = search_grid(maps, g0["cols"], g0["rows"])
     score, best = top[0]
     if score < MIN_GRID_SCORE:
-        raise SetupError(f"找不到可信的格子位置（分數 {score:.2f}）。請多放幾張不同箱子、寶可夢多一點的照片再試；"
-                         "這次的校正結果沒有存下來")
+        raise SetupError(t("cal.no_grid", score=score))
     cv2.imwrite(save.template_path, tpl)
     grid = {**best, "cols": g0["cols"], "rows": g0["rows"],
             "score": round(score, 4), "photos": len(use),
@@ -194,16 +193,16 @@ def calibrate(save: Save, grid_only: bool = False) -> dict:
     check = os.path.join(save.calib_dir, "grid_check.png")
     cv2.imwrite(check, draw_check(natives, grid))
 
-    print(f"  格子：原點 ({best['origin_x']}, {best['origin_y']})、間距 {best['pitch_x']}×{best['pitch_y']}"
-          f"，分數 {score:.3f}")
+    print(t("cal.grid", x=best["origin_x"], y=best["origin_y"], px=best["pitch_x"], py=best["pitch_y"], score=score))
     for s, g in top[1:3]:
-        print(f"    次佳：原點 ({g['origin_x']}, {g['origin_y']})、間距 {g['pitch_x']}×{g['pitch_y']}，分數 {s:.3f}")
+        print(t("cal.runner_up", x=g["origin_x"], y=g["origin_y"], px=g["pitch_x"], py=g["pitch_y"], score=s))
     if len(top) > 1 and score - top[1][0] < 0.02:
-        print("  ⚠️ 第一名跟次佳很接近，請一定要看檢查圖；照片多拍幾箱、箱子越滿越準")
+        print(t("cal.close_call"))
     d = {k: (best[k], g0[k]) for k in ("origin_x", "origin_y", "pitch_x", "pitch_y")}
     if any(a != b for a, b in d.values()):
-        print(f"  （跟設定檔預設值不同：{ {k: v for k, v in d.items() if v[0] != v[1]} }）")
-    print(f"→ {save.calib_dir}（{time.time() - t0:.0f}s）\n  請打開 {check} 確認紅框有框住圖示")
+        print(t("cal.differs", d={k: v for k, v in d.items() if v[0] != v[1]}))
+    print(t("cal.done", dir=save.calib_dir, s=time.time() - t0))
+    print(t("cal.check", path=check))
     return grid
 
 

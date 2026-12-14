@@ -21,6 +21,7 @@ from .match import Matcher, classify_occupancy, novelty
 from .refs import load_refs
 from .screen import draw_debug, find_screen, load_manual_corners, to_native, warp, WARP_SCALE
 from .workspace import Save, SetupError, cell_origins
+from .i18n import t
 
 PHOTO_EXT = (".jpg", ".jpeg", ".png", ".heic")
 
@@ -70,7 +71,7 @@ def _heic_to_jpg(src: str, dst: str) -> None:
         subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "95",
                         src, "--out", dst], check=True, capture_output=True)
         return
-    raise SetupError("讀 HEIC 需要 pillow-heif：pip install pillow-heif（或先把照片轉成 JPG）")
+    raise SetupError(t("run.need_heif"))
 
 
 def grid_view(native: np.ndarray, grid: dict, scale: int = 4) -> np.ndarray:
@@ -94,7 +95,7 @@ def process_photo(path: str, matcher: Matcher, grid: dict, out_dir: str,
     stem = os.path.splitext(name)[0]
     img = load_image(path, out_dir)
     if img is None:
-        print(f"  ! 讀不到 {name}（HEIC 請先轉成 JPG）")
+        print(t("run.cannot_read", name=name))
         return []
     if meta is not None:
         meta.update(w=img.shape[1], h=img.shape[0], src="none", cc=None, ok=False, corners=None)
@@ -121,12 +122,12 @@ def process_photo(path: str, matcher: Matcher, grid: dict, out_dir: str,
         if best is None or cc > best[0]:
             best = (cc, corners, src, warped)
     if best is None:
-        print(f"  ! {name}：找不到螢幕，請在網頁上手動對位")
+        print(t("run.no_screen", name=name))
         return []
     cc, corners, src, warped = best
     ok = template is None or src.endswith("+ui")
     if not ok:
-        print(f"  ! {name}：UI 精細對位失敗（相關係數 {cc:.3f}），改用粗校正，結果可能偏移")
+        print(t("run.ui_failed", name=name, cc=cc))
     if meta is not None:
         meta.update(src=src, cc=round(float(cc), 4) if template is not None else None, ok=bool(ok),
                     corners=[[round(float(x), 1), round(float(y), 1)] for x, y in corners])
@@ -187,11 +188,12 @@ def load_photo_status(save: Save) -> dict:
         return json.load(f)
 
 
-def run(save: Save, scale: int = 1, no_register: bool = False, only: list[str] | None = None) -> list[dict]:
-    """辨識照片寫出 cells.csv。only：只重跑這幾張（其他照片沿用上次的結果）。"""
+def run(save: Save, scale: int = 1, no_register: bool = False, only: list[str] | None = None,
+        on_photo=None) -> list[dict]:
+    """辨識照片寫出 cells.csv。only：只重跑這幾張（其他照片沿用上次的結果）。on_photo：每辨識完一張呼叫一次（進度）。"""
     paths = list_photos(save.photos)
     if not paths:
-        raise SetupError(f"{save.photos} 裡沒有照片")
+        raise SetupError(t("run.no_photos", dir=save.photos))
     out = save.out
     cells_csv = os.path.join(out, "cells.csv")
     kept: dict[str, list[dict]] = {}
@@ -199,7 +201,7 @@ def run(save: Save, scale: int = 1, no_register: bool = False, only: list[str] |
     if only is not None:
         names = {os.path.basename(p) for p in paths}
         if not set(only) <= names:
-            raise SetupError(f"找不到照片：{', '.join(sorted(set(only) - names))}")
+            raise SetupError(t("run.missing", names=", ".join(sorted(set(only) - names))))
         if os.path.exists(cells_csv):
             with open(cells_csv, encoding="utf-8") as f:
                 for r in csv.DictReader(f):
@@ -210,8 +212,7 @@ def run(save: Save, scale: int = 1, no_register: bool = False, only: list[str] |
     template = None
     if not no_register:
         if not save.calibrated:
-            raise SetupError(f"{save.profile['name']} 還沒校正：先跑 boxcount calibrate {save.dir}"
-                             f"（每個遊戲只要做一次，結果存在 {save.calib_dir}）")
+            raise SetupError(t("run.not_calibrated", game=save.game_name, dir=save.dir, calib=save.calib_dir))
         template = cv2.imread(save.template_path)
     locator = register.Locator(template, save.profile["register"]) if template is not None else None
     matcher = Matcher(load_refs(save.icon_dir, save.profile["national_max"]), scale=scale)
@@ -222,12 +223,14 @@ def run(save: Save, scale: int = 1, no_register: bool = False, only: list[str] |
         if only is not None and name not in only:
             all_rows += kept.get(name, [])
             continue
-        t = time.time()
+        t0 = time.time()
         meta: dict = {}
         rows = process_photo(p, matcher, grid, out, template, save.profile["register"], locator,
                              save.corners, meta)
         status[name] = meta
-        print(f"  {name}：{len(rows)} 格，{time.time() - t:.1f}s")
+        print(t("run.photo_line", name=name, n=len(rows), s=time.time() - t0))
+        if on_photo:
+            on_photo()
         all_rows += rows
     status = {k: v for k, v in status.items() if k in {os.path.basename(p) for p in paths}}
     with open(cells_csv, "w", newline="", encoding="utf-8") as f:
@@ -237,10 +240,10 @@ def run(save: Save, scale: int = 1, no_register: bool = False, only: list[str] |
     with open(os.path.join(out, "photos.json"), "w", encoding="utf-8") as f:
         json.dump(status, f, ensure_ascii=False, indent=1)
     n = sum(r["result"] != "empty" for r in all_rows)
-    print(f"→ {cells_csv}：{len(paths)} 張、{n} 格有寶可夢")
+    print(t("run.done", csv=cells_csv, photos=len(paths), n=n))
     bad = [k for k, v in status.items() if not v.get("ok")]
     if bad:
-        print(f"! 對位失敗 {len(bad)} 張：{', '.join(bad)}（在網頁上點那張照片的「手動對位」）")
+        print(t("run.bad", n=len(bad), names=", ".join(bad)))
     return all_rows
 
 
