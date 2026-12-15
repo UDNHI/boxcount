@@ -1,6 +1,10 @@
 # boxcount
 
+**拍照數出 DS 寶可夢箱子裡有什麼**：給《寶可夢 黑／白》《寶可夢 黑2／白2》玩家的 Mac App
+
 **繁體中文** | [English](README.en.md)
+
+![三個步驟：用手機拍下 DS 的箱子畫面，程式辨識每一格是哪隻寶可夢，再統計數量、列出圖鑑還缺哪些](docs/images/overview.zh.jpg)
 
 用手機拍 DS 的 PC 箱子畫面，自動數出箱子裡有哪些寶可夢、各幾隻，並跟地區圖鑑、全國圖鑑對照，列出還缺哪些。
 
@@ -88,6 +92,6 @@ App 裡第一次使用的畫面也有這個連結。
 
 ## 授權
 
-程式碼以 [MIT 授權](LICENSE) 釋出，可以自由使用、修改、再發布。名稱與圖鑑資料來自 [PokeAPI](https://github.com/PokeAPI/pokeapi)（BSD-3-Clause）。Pokémon 相關名稱與圖像之權利屬於其權利人；本專案不包含任何遊戲圖像。
+程式碼以 [MIT 授權](LICENSE) 釋出，可以自由使用、修改、再發布。名稱與圖鑑資料來自 [PokeAPI](https://github.com/PokeAPI/pokeapi)（BSD-3-Clause）。Pokémon 相關名稱與圖像之權利屬於其權利人；App 和程式碼不含任何遊戲圖像，只有本說明的範例截圖裡看得到遊戲畫面與圖示。本專案是玩家自製的工具，與任天堂、Creatures、GAME FREAK、The Pokémon Company 無關。
 
 想從原始碼執行、用指令列或修改程式，請看[開發者說明](DEVELOPMENT.md)。

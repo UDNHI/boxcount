@@ -1,6 +1,10 @@
 # boxcount
 
+**Count the Pokémon in your DS PC boxes from photos**: a Mac app for *Pokémon Black / White* and *Black 2 / White 2*
+
 [繁體中文](README.md) | **English**
+
+![Three steps: photograph a PC box on your DS, every slot is recognized, then see counts and what your Pokédex is missing](docs/images/overview.en.jpg)
 
 Photograph your DS PC box screens with a phone, and boxcount counts which Pokémon are in your boxes and how many of each, then checks them against the regional and National Pokédex and lists what you're still missing.
 
@@ -88,6 +92,6 @@ If something goes wrong, `boxcount.log` there has the program's messages; attach
 
 ## License
 
-The code is released under the [MIT License](LICENSE): you may use, modify and redistribute it freely. Name and Dex data come from [PokeAPI](https://github.com/PokeAPI/pokeapi) (BSD-3-Clause). Pokémon names and images belong to their rights holders; this project contains no game images.
+The code is released under the [MIT License](LICENSE): you may use, modify and redistribute it freely. Name and Dex data come from [PokeAPI](https://github.com/PokeAPI/pokeapi) (BSD-3-Clause). Pokémon names and images belong to their rights holders. The app and the code contain no game images; game screens and icons appear only in the example screenshots in this README. This is a fan-made tool, not affiliated with Nintendo, Creatures, GAME FREAK or The Pokémon Company.
 
 To run from source, use the command line or change the program, see the [developer notes](DEVELOPMENT.en.md).
